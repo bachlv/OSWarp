@@ -1,0 +1,92 @@
+name: Release Windows x64
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark as prerelease'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: 'Create as draft release'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build-and-test:
+    uses: ./.github/workflows/windows-x64.yml
+
+  release:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download OSWarp.exe artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: OSWarp-windows-x64
+          path: release-assets
+
+      - name: Verify release asset
+        run: ls -lh release-assets/OSWarp.exe
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if [ -z "$TAG" ] || [[ "$TAG" =~ [[:space:]] ]]; then
+            echo "Invalid release tag: '$TAG'" >&2
+            exit 1
+          fi
+
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; uploading asset with --clobber"
+            gh release upload "$TAG" release-assets/OSWarp.exe -R "$REPO" --clobber
+          else
+            args=(
+              "$TAG"
+              release-assets/OSWarp.exe
+              -R "$REPO"
+              --title "$TAG"
+              --generate-notes
+            )
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              args+=(--target "$TARGET_SHA")
+              if [ "$INPUT_PRERELEASE" = "true" ]; then
+                args+=(--prerelease)
+              fi
+              if [ "$INPUT_DRAFT" = "true" ]; then
+                args+=(--draft)
+              fi
+            else
+              args+=(--verify-tag)
+              if [[ "$TAG" == *-* ]]; then
+                args+=(--prerelease)
+              fi
+            fi
+            gh release create "${args[@]}"
+          fi
