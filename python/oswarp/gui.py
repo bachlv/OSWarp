@@ -191,21 +191,27 @@ def _change_boot(tool: str, boot: str) -> str:
 
 
 def _confirm(tool: str, target: FirmwareEntry, error: str, boot: str) -> str:
+    code, stdout, stderr = run_dialog(confirm_argv(tool, _confirm_text(target, error, boot)))
+    if code == 127:
+        show_alert(tool, stderr or "Could not open the dialog.", error=True)
+        return "cancel"
+    return interpret_confirm(tool, code, stdout)
+
+
+def _confirm_text(target: FirmwareEntry, error: str, boot: str) -> str:
     lines = []
     if error:
         lines.append(error)
     else:
         lines.append(f"Reboot to {target.title}?")
+        if target.disk:
+            lines.append(target.disk)
     lines.append("")
     if boot == BOOT_NEXT:
         lines.append("This will change only the next boot.")
     else:
         lines.append("This will change the default boot order.")
-    code, stdout, stderr = run_dialog(confirm_argv(tool, "\n".join(lines)))
-    if code == 127:
-        show_alert(tool, stderr or "Could not open the dialog.", error=True)
-        return "cancel"
-    return interpret_confirm(tool, code, stdout)
+    return "\n".join(lines)
 
 
 def _pick(tool: str, view: FirmwareView, can_return: bool, boot: str) -> FirmwareEntry | None:
@@ -213,7 +219,7 @@ def _pick(tool: str, view: FirmwareView, can_return: bool, boot: str) -> Firmwar
     rows = [(entry.boot_id, _row_label(entry, view)) for entry in view.entries]
     cancel = "Back" if can_return else "Quit"
     while True:
-        boot_id = show_list(tool, _pick_intro(boot), rows, cancel, width=640, height=420)
+        boot_id = show_list(tool, _pick_intro(boot), rows, cancel, width=760, height=420)
         if boot_id is None: # Canceled.
             return None
         entry = next((item for item in view.entries if item.boot_id == boot_id), None)
@@ -243,7 +249,10 @@ def _row_label(entry: FirmwareEntry, view: FirmwareView) -> str:
     title = entry.title or entry.boot_id
     if marks:
         title += " 〔" + " · ".join(marks) + "〕"
-    bits = [f"Boot{entry.boot_id}"]
+    bits = []
+    if entry.disk:
+        bits.append(entry.disk)
+    bits.append(f"Boot{entry.boot_id}")
     if not entry.active:
         bits.append("Inactive")
     return _safe_label(title + " · " + " · ".join(bits))

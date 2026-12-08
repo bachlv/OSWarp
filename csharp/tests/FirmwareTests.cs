@@ -18,6 +18,9 @@ namespace OSWarp.Tests
             OrderWith();
             Classify();
             DecodeOutput();
+            DiskFormattingAndLabels();
+            DiskIndexResolution();
+            DevicePathHelpers();
         }
 
         static void ValidId()
@@ -97,6 +100,110 @@ namespace OSWarp.Tests
             byte[] gbk = new byte[] { 0xB2, 0xE2, 0xCA, 0xD4 };
             T.Eq("DecodeOutput: ansi dump with explicit code page",
                 "\u6D4B\u8BD5", Firmware.DecodeOutput(gbk, Encoding.GetEncoding(936)));
+        }
+
+        static void DiskFormattingAndLabels()
+        {
+            T.Eq("FormatDisk: number and model",
+                "Disk 0: Samsung SSD 980 PRO 1TB",
+                Firmware.FormatDisk(0, "Samsung SSD 980 PRO 1TB"));
+            T.Eq("FormatDisk: trims and collapses model whitespace",
+                "Disk 1: WD Black SN850X",
+                Firmware.FormatDisk(1, "  WD   Black\tSN850X  "));
+            T.Eq("FormatDisk: number without model",
+                "Disk 2",
+                Firmware.FormatDisk(2, ""));
+            T.Eq("FormatDisk: number with whitespace model",
+                "Disk 0",
+                Firmware.FormatDisk(0, "   "));
+            T.Eq("FormatDisk: negative number falls back to model",
+                "NVMe Drive",
+                Firmware.FormatDisk(-1, "NVMe Drive"));
+
+            var withDisk = new FirmwareEntry();
+            withDisk.Id = G1;
+            withDisk.Title = "Windows Boot Manager";
+            withDisk.Disk = "Disk 0: Samsung SSD 980 PRO";
+            T.Eq("FormatEntryLabel: default with disk",
+                "Windows Boot Manager \u3014DefaultBoot\u3015 \u00B7 Disk 0: Samsung SSD 980 PRO \u00B7 " + G1,
+                Firmware.FormatEntryLabel(withDisk, G1.ToUpperInvariant()));
+            T.Eq("FormatEntryLabel: non-default with disk",
+                "Windows Boot Manager \u00B7 Disk 0: Samsung SSD 980 PRO \u00B7 " + G1,
+                Firmware.FormatEntryLabel(withDisk, G2));
+
+            var withoutDisk = new FirmwareEntry();
+            withoutDisk.Id = G2;
+            withoutDisk.Title = "EFI Network";
+            T.Eq("FormatEntryLabel: without disk",
+                "EFI Network \u00B7 " + G2,
+                Firmware.FormatEntryLabel(withoutDisk, G1));
+
+            T.Eq("FormatRebootContent: with disk",
+                "Disk 0: Samsung SSD 980 PRO\n\nThis will change only the next boot.",
+                Firmware.FormatRebootContent(withDisk, "This will change only the next boot."));
+            T.Eq("FormatRebootContent: without disk",
+                "This will change the default boot order.",
+                Firmware.FormatRebootContent(withoutDisk, "This will change the default boot order."));
+        }
+
+        static void DiskIndexResolution()
+        {
+            var index = new Firmware.DiskIndex();
+            index.AddDisk(0, "Samsung SSD 980 PRO 1TB", "{11111111-2222-3333-4444-555555555555}", 0);
+            index.AddPartition(0, "{9ab9531a-2517-4999-9153-97b4a9634314}");
+            index.AddDisk(1, "", "{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}", 0x12345678);
+            // Secondary source (e.g. Win32_DiskDrive) fills in a missing model but does not overwrite an existing one.
+            index.AddDisk(0, "Generic Disk", null, 0);
+            index.AddDisk(1, "WD Black SN850X", null, 0);
+            index.AddDisk(2, "", null, 0x00ABCDEF);
+
+            T.Eq("DiskIndex: GPT by partition guid",
+                "Disk 0: Samsung SSD 980 PRO 1TB",
+                index.ResolveQualified(1, "", "9AB9531A-2517-4999-9153-97B4A9634314"));
+            T.Eq("DiskIndex: GPT by disk guid fallback",
+                "Disk 1: WD Black SN850X",
+                index.ResolveQualified(1, "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}", "{00000000-0000-0000-0000-000000000000}"));
+            T.Eq("DiskIndex: MBR by decimal signature",
+                "Disk 1: WD Black SN850X",
+                index.ResolveQualified(0, "305419896", "1048576"));
+            T.Eq("DiskIndex: MBR by hex signature without model",
+                "Disk 2",
+                index.ResolveQualified(0, "0x00abcdef", "1048576"));
+            T.Eq("DiskIndex: unknown GPT returns empty",
+                "",
+                index.ResolveQualified(1, "{ffffffff-ffff-ffff-ffff-ffffffffffff}", "{ffffffff-ffff-ffff-ffff-ffffffffffff}"));
+            T.Eq("DiskIndex: unindexed number formats Disk N",
+                "Disk 3",
+                index.FormatNumber(3));
+        }
+
+        static void DevicePathHelpers()
+        {
+            T.Eq("ToWin32DevicePath: NT device volume",
+                "\\\\.\\GLOBALROOT\\Device\\HarddiskVolume1",
+                Firmware.ToWin32DevicePath("\\Device\\HarddiskVolume1"));
+            T.Eq("ToWin32DevicePath: trims trailing backslash",
+                "\\\\.\\GLOBALROOT\\Device\\HarddiskVolume2",
+                Firmware.ToWin32DevicePath("\\Device\\HarddiskVolume2\\"));
+            T.Eq("ToWin32DevicePath: drive letter",
+                "\\\\.\\C:",
+                Firmware.ToWin32DevicePath("C:\\"));
+            T.Eq("ToWin32DevicePath: volume guid path",
+                "\\\\?\\Volume{9ab9531a-2517-4999-9153-97b4a9634314}",
+                Firmware.ToWin32DevicePath("\\\\?\\Volume{9ab9531a-2517-4999-9153-97b4a9634314}\\"));
+            T.Eq("ToWin32DevicePath: empty",
+                "",
+                Firmware.ToWin32DevicePath(""));
+
+            T.Eq("ParseHarddiskNumber: Harddisk0\\Partition1",
+                0,
+                Firmware.ParseHarddiskNumber("\\Device\\Harddisk0\\Partition1"));
+            T.Eq("ParseHarddiskNumber: Harddisk12",
+                12,
+                Firmware.ParseHarddiskNumber("\\Device\\Harddisk12"));
+            T.Eq("ParseHarddiskNumber: HarddiskVolume1 does not match",
+                -1,
+                Firmware.ParseHarddiskNumber("\\Device\\HarddiskVolume1"));
         }
     }
 }

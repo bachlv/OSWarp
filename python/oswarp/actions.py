@@ -9,6 +9,7 @@ from oswarp.packages import package_tips
 from oswarp.firmware import (
     FirmwareEntry,
     FirmwareView,
+    attach_disks,
     boot_order_with,
     check_boot_id,
     parse_efibootmgr,
@@ -22,7 +23,7 @@ class ActionError(Exception):
 def read_firmware() -> FirmwareView:
     result = _efibootmgr("-v")
     _check(result, "efibootmgr could not read firmware boot entries.")
-    return parse_efibootmgr(result.stdout or "")
+    return attach_disks(parse_efibootmgr(result.stdout or ""))
 
 
 def set_bootnext(boot_id: str) -> None:
