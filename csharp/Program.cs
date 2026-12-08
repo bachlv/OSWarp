@@ -104,8 +104,8 @@ namespace OSWarp
                 "What do you want to change?",
                 new string[] { MethodLabel, EntryLabel, SetupLabel },
                 "Cancel",
-                new Size(480, 300),
-                new Size(400, 240));
+                new Size(420, 250),
+                new Size(340, 210));
         }
 
         static bool RebootToFirmwareSetup()
@@ -140,8 +140,8 @@ namespace OSWarp
                     ListIntro(),
                     EntryRows(),
                     cancelText,
-                    new Size(900, 780),
-                    new Size(720, 560));
+                    new Size(740, 520),
+                    new Size(540, 380));
                 if (picked < 0)
                     return null; // Canceled.
                 if (RememberEntry(Boot.Entries[picked]))
@@ -177,18 +177,25 @@ namespace OSWarp
             return "Choose the correct boot entry. (" + hint + ")";
         }
 
-        static string[] EntryRows()
+        static ListRow[] EntryRows()
         {
             string defaultId = Boot.Order.Count > 0 ? Boot.Order[0] : "";
-            string[] rows = new string[Boot.Entries.Count];
+            ListRow[] rows = new ListRow[Boot.Entries.Count];
             for (int i = 0; i < Boot.Entries.Count; i++)
-                rows[i] = RowLabel(Boot.Entries[i], defaultId);
+                rows[i] = BuildEntryRow(Boot.Entries[i], defaultId);
             return rows;
         }
 
-        static string RowLabel(FirmwareEntry entry, string defaultId)
+        static ListRow BuildEntryRow(FirmwareEntry entry, string defaultId)
         {
-            return Firmware.FormatEntryLabel(entry, defaultId);
+            var row = new ListRow();
+            row.Title = entry.Title.Length > 0 ? entry.Title : entry.Id;
+            if (!string.IsNullOrEmpty(defaultId)
+                && string.Equals(entry.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+                row.Badge = "DefaultBoot";
+            row.Detail = entry.Disk ?? "";
+            row.Subtle = entry.Id ?? "";
+            return row;
         }
 
         static void ChangeMode(string mode)
