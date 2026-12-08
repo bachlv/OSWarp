@@ -176,8 +176,24 @@ namespace OSWarp.Tests
             }
 
             Console.WriteLine("      firmware entries on this machine:");
+            bool hasOsEntry = false;
+            bool osEntryHasDisk = false;
             foreach (FirmwareEntry entry in catalog.Entries)
-                Console.WriteLine("      " + entry.Id + "  " + entry.Title + "  [" + entry.Hint + "]");
+            {
+                if (entry.Hint == "Windows" || entry.Hint == "Linux")
+                {
+                    hasOsEntry = true;
+                    if (entry.Disk.StartsWith("Disk ", StringComparison.Ordinal))
+                        osEntryHasDisk = true;
+                }
+                Console.WriteLine(
+                    "      " + entry.Id
+                    + "  " + entry.Title
+                    + "  [" + entry.Hint + "]"
+                    + "  disk=" + (entry.Disk.Length > 0 ? entry.Disk : "(none)"));
+            }
+            if (hasOsEntry)
+                T.Check("Catalog: OS boot entry resolved container disk", osEntryHasDisk);
             Console.WriteLine("      one-shot bootsequence set: " + catalog.HasOneShot);
         }
     }

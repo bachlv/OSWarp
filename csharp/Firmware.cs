@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Management;
 using System.Runtime.InteropServices;
@@ -15,6 +16,7 @@ namespace OSWarp
         public string Id = "";
         public string Title = "";
         public string Hint = "";
+        public string Disk = "";
     }
 
     public sealed class FirmwareCatalog
@@ -31,12 +33,81 @@ namespace OSWarp
         internal const string ManagerId = "{a5a30fa2-3d06-4e9f-b5f4-a01df9d1fcba}";
         const uint DisplayOrderType = 0x24000001;
         const uint BootSequenceType = 0x24000002;
+        const uint ApplicationDeviceType = 0x11000001;
         const uint DescriptionType = 0x12000004;
         const uint ApplicationPathType = 0x12000002;
+        const uint ElementFlagQualified = 1;
 
         static readonly Regex GuidId = new Regex(
             @"^\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}$",
             RegexOptions.CultureInvariant);
+
+        static readonly Regex HarddiskPath = new Regex(
+            @"^\\Device\\Harddisk(\d+)(?:\\|$)",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        internal sealed class DiskIndex
+        {
+            readonly Dictionary<int, string> models = new Dictionary<int, string>();
+            readonly Dictionary<string, int> byDiskGuid = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            readonly Dictionary<string, int> byPartitionGuid = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            readonly Dictionary<uint, int> byMbrSignature = new Dictionary<uint, int>();
+
+            public void AddDisk(int number, string model, string gptGuid, uint mbrSignature)
+            {
+                if (number < 0)
+                    return;
+                string cleaned = CollapseWhitespace(model);
+                string existing;
+                if (!models.TryGetValue(number, out existing) || (existing.Length == 0 && cleaned.Length > 0))
+                    models[number] = cleaned;
+                string normalizedGuid = NormalizeGuid(gptGuid);
+                if (normalizedGuid.Length > 0 && !byDiskGuid.ContainsKey(normalizedGuid))
+                    byDiskGuid[normalizedGuid] = number;
+                if (mbrSignature != 0 && !byMbrSignature.ContainsKey(mbrSignature))
+                    byMbrSignature[mbrSignature] = number;
+            }
+
+            public void AddPartition(int diskNumber, string partitionGuid)
+            {
+                if (diskNumber < 0)
+                    return;
+                string normalized = NormalizeGuid(partitionGuid);
+                if (normalized.Length > 0 && !byPartitionGuid.ContainsKey(normalized))
+                    byPartitionGuid[normalized] = diskNumber;
+            }
+
+            public string FormatNumber(int number)
+            {
+                if (number < 0)
+                    return "";
+                string model;
+                models.TryGetValue(number, out model);
+                return FormatDisk(number, model);
+            }
+
+            public string ResolveQualified(uint partitionStyle, string diskSignature, string partitionIdentifier)
+            {
+                int number;
+                if (partitionStyle == 1)
+                {
+                    string partGuid = NormalizeGuid(partitionIdentifier);
+                    if (partGuid.Length > 0 && byPartitionGuid.TryGetValue(partGuid, out number))
+                        return FormatNumber(number);
+                    string diskGuid = NormalizeGuid(diskSignature);
+                    if (diskGuid.Length > 0 && byDiskGuid.TryGetValue(diskGuid, out number))
+                        return FormatNumber(number);
+                    return "";
+                }
+                if (partitionStyle == 0)
+                {
+                    uint sig;
+                    if (TryParseMbrSignature(diskSignature, out sig) && byMbrSignature.TryGetValue(sig, out number))
+                        return FormatNumber(number);
+                }
+                return "";
+            }
+        }
 
         public static bool ValidId(string id)
         {
@@ -52,6 +123,7 @@ namespace OSWarp
             scope.Options.Impersonation = ImpersonationLevel.Impersonate;
             scope.Options.EnablePrivileges = true;
             FirmwareCatalog catalog = new FirmwareCatalog();
+            DiskIndex disks = LoadDiskIndex();
             using (ManagementObject store = OpenAt(scope, "BcdStore.FilePath=\"\""))
                 using (ManagementObject manager = OpenObject(scope, store, ManagerId))
                 {
@@ -71,7 +143,7 @@ namespace OSWarp
                             using (ManagementObject app = OpenObject(scope, store, id))
                             using (ManagementBaseObject description = Element(app, DescriptionType))
                             using (ManagementBaseObject path = Element(app, ApplicationPathType))
-                                AddEntry(catalog, id, TextOf(description), TextOf(path));
+                                AddEntry(catalog, id, TextOf(description), TextOf(path), EntryDisk(app, disks));
                         }
                         catch (Exception)
                         {
@@ -81,13 +153,387 @@ namespace OSWarp
             return catalog;
         }
 
-        static void AddEntry(FirmwareCatalog catalog, string id, string description, string path)
+        static void AddEntry(FirmwareCatalog catalog, string id, string description, string path, string disk)
         {
             var entry = new FirmwareEntry();
             entry.Id = id;
             entry.Title = description.Length > 0 ? description : id;
             entry.Hint = Hint(entry.Title, path);
+            entry.Disk = disk ?? "";
             catalog.Entries.Add(entry);
+        }
+
+        public static string FormatDisk(int diskNumber, string model)
+        {
+            string cleaned = CollapseWhitespace(model);
+            if (diskNumber < 0)
+                return cleaned;
+            string label = "Disk " + diskNumber.ToString(CultureInfo.InvariantCulture);
+            return cleaned.Length > 0 ? label + ": " + cleaned : label;
+        }
+
+        public static string FormatEntryLabel(FirmwareEntry entry, string defaultId)
+        {
+            string title = entry.Title.Length > 0 ? entry.Title : entry.Id;
+            if (!string.IsNullOrEmpty(defaultId)
+                && string.Equals(entry.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+                title += " 〔DefaultBoot〕";
+            if (!string.IsNullOrEmpty(entry.Disk))
+                return title + " · " + entry.Disk + " · " + entry.Id;
+            return title + " · " + entry.Id;
+        }
+
+        public static string FormatRebootContent(FirmwareEntry entry, string effect)
+        {
+            if (entry != null && !string.IsNullOrEmpty(entry.Disk))
+                return entry.Disk + "\n\n" + effect;
+            return effect;
+        }
+
+        internal static string CollapseWhitespace(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return "";
+            var sb = new StringBuilder(text.Length);
+            bool inSpace = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (char.IsWhiteSpace(ch))
+                {
+                    if (sb.Length > 0)
+                        inSpace = true;
+                }
+                else
+                {
+                    if (inSpace)
+                    {
+                        sb.Append(' ');
+                        inSpace = false;
+                    }
+                    sb.Append(ch);
+                }
+            }
+            return sb.ToString();
+        }
+
+        internal static string NormalizeGuid(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return "";
+            Guid parsed;
+            if (!Guid.TryParse(value.Trim(), out parsed))
+                return "";
+            return parsed.ToString("D").ToLowerInvariant();
+        }
+
+        internal static bool TryParseMbrSignature(string value, out uint signature)
+        {
+            signature = 0;
+            if (string.IsNullOrEmpty(value))
+                return false;
+            string trimmed = value.Trim();
+            bool ok;
+            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                ok = uint.TryParse(
+                    trimmed.Substring(2),
+                    NumberStyles.HexNumber,
+                    CultureInfo.InvariantCulture,
+                    out signature);
+            }
+            else
+            {
+                ok = uint.TryParse(
+                    trimmed,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out signature);
+            }
+            return ok && signature != 0;
+        }
+
+        internal static string ToWin32DevicePath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return "";
+            string trimmed = path.Trim();
+            if (trimmed.Length == 0)
+                return "";
+            if (trimmed.StartsWith("\\Device\\", StringComparison.OrdinalIgnoreCase))
+                return "\\\\.\\GLOBALROOT" + trimmed.TrimEnd('\\');
+            if (trimmed.StartsWith("\\\\?\\", StringComparison.Ordinal)
+                || trimmed.StartsWith("\\\\.\\", StringComparison.Ordinal))
+                return trimmed.TrimEnd('\\');
+            if (trimmed.Length >= 2 && char.IsLetter(trimmed[0]) && trimmed[1] == ':')
+                return "\\\\.\\" + trimmed.Substring(0, 2);
+            return "";
+        }
+
+        internal static int ParseHarddiskNumber(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return -1;
+            Match match = HarddiskPath.Match(path.Trim());
+            if (!match.Success)
+                return -1;
+            int number;
+            if (int.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)
+                && number >= 0)
+                return number;
+            return -1;
+        }
+
+        static DiskIndex LoadDiskIndex()
+        {
+            var index = new DiskIndex();
+            LoadStorageDisks(index);
+            LoadStoragePartitions(index);
+            LoadWin32DiskDrives(index);
+            return index;
+        }
+
+        static void LoadStorageDisks(DiskIndex index)
+        {
+            try
+            {
+                var scope = new ManagementScope("root\\Microsoft\\Windows\\Storage");
+                using (var searcher = new ManagementObjectSearcher(
+                    scope,
+                    new ObjectQuery("SELECT Number, FriendlyName, Model, Guid, Signature FROM MSFT_Disk")))
+                using (ManagementObjectCollection results = searcher.Get())
+                {
+                    foreach (ManagementBaseObject obj in results)
+                    {
+                        using (obj)
+                        {
+                            object numberObj = TryGetProperty(obj, "Number");
+                            if (numberObj == null)
+                                continue;
+                            int number = Convert.ToInt32(numberObj, CultureInfo.InvariantCulture);
+                            string name = TryGetProperty(obj, "FriendlyName") as string;
+                            if (string.IsNullOrWhiteSpace(name))
+                                name = TryGetProperty(obj, "Model") as string;
+                            string guid = TryGetProperty(obj, "Guid") as string;
+                            object sigObj = TryGetProperty(obj, "Signature");
+                            uint sig = sigObj != null ? Convert.ToUInt32(sigObj, CultureInfo.InvariantCulture) : 0;
+                            index.AddDisk(number, name, guid, sig);
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        static void LoadStoragePartitions(DiskIndex index)
+        {
+            try
+            {
+                var scope = new ManagementScope("root\\Microsoft\\Windows\\Storage");
+                using (var searcher = new ManagementObjectSearcher(
+                    scope,
+                    new ObjectQuery("SELECT DiskNumber, Guid FROM MSFT_Partition")))
+                using (ManagementObjectCollection results = searcher.Get())
+                {
+                    foreach (ManagementBaseObject obj in results)
+                    {
+                        using (obj)
+                        {
+                            object numberObj = TryGetProperty(obj, "DiskNumber");
+                            if (numberObj == null)
+                                continue;
+                            int number = Convert.ToInt32(numberObj, CultureInfo.InvariantCulture);
+                            string guid = TryGetProperty(obj, "Guid") as string;
+                            index.AddPartition(number, guid);
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        static void LoadWin32DiskDrives(DiskIndex index)
+        {
+            try
+            {
+                var scope = new ManagementScope("root\\cimv2");
+                using (var searcher = new ManagementObjectSearcher(
+                    scope,
+                    new ObjectQuery("SELECT Index, Model, Caption, Signature FROM Win32_DiskDrive")))
+                using (ManagementObjectCollection results = searcher.Get())
+                {
+                    foreach (ManagementBaseObject obj in results)
+                    {
+                        using (obj)
+                        {
+                            object indexObj = TryGetProperty(obj, "Index");
+                            if (indexObj == null)
+                                continue;
+                            int number = Convert.ToInt32(indexObj, CultureInfo.InvariantCulture);
+                            string model = TryGetProperty(obj, "Model") as string;
+                            if (string.IsNullOrWhiteSpace(model))
+                                model = TryGetProperty(obj, "Caption") as string;
+                            object sigObj = TryGetProperty(obj, "Signature");
+                            uint sig = sigObj != null ? Convert.ToUInt32(sigObj, CultureInfo.InvariantCulture) : 0;
+                            index.AddDisk(number, model, null, sig);
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        static string EntryDisk(ManagementObject app, DiskIndex disks)
+        {
+            try
+            {
+                using (ManagementBaseObject qualified = ElementWithFlags(app, ApplicationDeviceType, ElementFlagQualified))
+                {
+                    string resolved = ResolveElementDisk(qualified, disks);
+                    if (resolved.Length > 0)
+                        return resolved;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            try
+            {
+                using (ManagementBaseObject plain = Element(app, ApplicationDeviceType))
+                {
+                    return ResolveElementDisk(plain, disks);
+                }
+            }
+            catch (Exception)
+            {
+                return "";
+            }
+        }
+
+        static string ResolveElementDisk(ManagementBaseObject element, DiskIndex disks)
+        {
+            if (element == null)
+                return "";
+            using (ManagementBaseObject device = TryGetProperty(element, "Device") as ManagementBaseObject)
+                return ResolveDeviceDisk(device, disks, 0);
+        }
+
+        static string ResolveDeviceDisk(ManagementBaseObject device, DiskIndex disks, int depth)
+        {
+            if (device == null || depth > 4)
+                return "";
+            object styleObj = TryGetProperty(device, "PartitionStyle");
+            if (styleObj != null)
+            {
+                uint style = Convert.ToUInt32(styleObj, CultureInfo.InvariantCulture);
+                string diskSig = TryGetProperty(device, "DiskSignature") as string;
+                string partId = TryGetProperty(device, "PartitionIdentifier") as string;
+                string qualified = disks.ResolveQualified(style, diskSig, partId);
+                if (qualified.Length > 0)
+                    return qualified;
+            }
+            string path = TryGetProperty(device, "Path") as string;
+            if (!string.IsNullOrEmpty(path))
+            {
+                int number = DiskNumberFromPartitionPath(path);
+                if (number >= 0)
+                    return disks.FormatNumber(number);
+            }
+            using (ManagementBaseObject parent = TryGetProperty(device, "Parent") as ManagementBaseObject)
+            {
+                if (parent != null)
+                    return ResolveDeviceDisk(parent, disks, depth + 1);
+            }
+            return "";
+        }
+
+        static object TryGetProperty(ManagementBaseObject obj, string name)
+        {
+            if (obj == null)
+                return null;
+            try
+            {
+                return obj[name];
+            }
+            catch (ManagementException)
+            {
+                return null;
+            }
+            catch (COMException)
+            {
+                return null;
+            }
+        }
+
+        static int DiskNumberFromPartitionPath(string path)
+        {
+            string win32Path = ToWin32DevicePath(path);
+            if (win32Path.Length > 0)
+            {
+                int queried = QueryStorageDiskNumber(win32Path);
+                if (queried >= 0)
+                    return queried;
+            }
+            return ParseHarddiskNumber(path);
+        }
+
+        static int QueryStorageDiskNumber(string win32Path)
+        {
+            IntPtr handle = CreateFile(
+                win32Path,
+                0,
+                FileShareRead | FileShareWrite | FileShareDelete,
+                IntPtr.Zero,
+                OpenExisting,
+                0,
+                IntPtr.Zero);
+            if (handle == IntPtr.Zero || handle == InvalidHandleValue)
+                return -1;
+            try
+            {
+                StorageDeviceNumber sdn;
+                int bytesReturned;
+                if (DeviceIoControl(
+                    handle,
+                    IoctlStorageGetDeviceNumber,
+                    IntPtr.Zero,
+                    0,
+                    out sdn,
+                    Marshal.SizeOf(typeof(StorageDeviceNumber)),
+                    out bytesReturned,
+                    IntPtr.Zero)
+                    && sdn.DeviceType == FileDeviceDisk)
+                {
+                    return (int)sdn.DeviceNumber;
+                }
+                byte[] buffer = new byte[1024];
+                if (DeviceIoControl(
+                    handle,
+                    IoctlVolumeGetVolumeDiskExtents,
+                    IntPtr.Zero,
+                    0,
+                    buffer,
+                    buffer.Length,
+                    out bytesReturned,
+                    IntPtr.Zero)
+                    && bytesReturned >= 12)
+                {
+                    uint count = BitConverter.ToUInt32(buffer, 0);
+                    if (count >= 1)
+                        return (int)BitConverter.ToUInt32(buffer, 8);
+                }
+                return -1;
+            }
+            finally
+            {
+                CloseHandle(handle);
+            }
         }
 
         static ManagementObject OpenObject(ManagementScope scope, ManagementObject store, string id)
@@ -122,6 +568,30 @@ namespace OSWarp
             catch (COMException)
             {
                 // A missing element comes back as a bare COM error.
+                return null;
+            }
+        }
+
+        static ManagementBaseObject ElementWithFlags(ManagementObject owner, uint type, uint flags)
+        {
+            try
+            {
+                ManagementBaseObject input = owner.GetMethodParameters("GetElementWithFlags");
+                input["Type"] = type;
+                input["Flags"] = flags;
+                using (ManagementBaseObject finished = owner.InvokeMethod("GetElementWithFlags", input, null))
+                {
+                    if (!BooleanResult(finished))
+                        return null;
+                    return finished["Element"] as ManagementBaseObject;
+                }
+            }
+            catch (ManagementException)
+            {
+                return null;
+            }
+            catch (COMException)
+            {
                 return null;
             }
         }
@@ -371,6 +841,23 @@ namespace OSWarp
             }
         }
 
+        static readonly IntPtr InvalidHandleValue = new IntPtr(-1);
+        const uint FileShareRead = 0x00000001;
+        const uint FileShareWrite = 0x00000002;
+        const uint FileShareDelete = 0x00000004;
+        const uint OpenExisting = 3;
+        const uint IoctlStorageGetDeviceNumber = 0x002D1080;
+        const uint IoctlVolumeGetVolumeDiskExtents = 0x00560000;
+        const uint FileDeviceDisk = 0x00000007;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct StorageDeviceNumber
+        {
+            public uint DeviceType;
+            public uint DeviceNumber;
+            public uint PartitionNumber;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         struct Luid
         {
@@ -398,6 +885,38 @@ namespace OSWarp
 
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern IntPtr CreateFile(
+            string fileName,
+            uint desiredAccess,
+            uint shareMode,
+            IntPtr securityAttributes,
+            uint creationDisposition,
+            uint flagsAndAttributes,
+            IntPtr templateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(
+            IntPtr device,
+            uint ioControlCode,
+            IntPtr inBuffer,
+            int inBufferSize,
+            out StorageDeviceNumber outBuffer,
+            int outBufferSize,
+            out int bytesReturned,
+            IntPtr overlapped);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(
+            IntPtr device,
+            uint ioControlCode,
+            IntPtr inBuffer,
+            int inBufferSize,
+            byte[] outBuffer,
+            int outBufferSize,
+            out int bytesReturned,
+            IntPtr overlapped);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern uint GetFirmwareEnvironmentVariableEx(

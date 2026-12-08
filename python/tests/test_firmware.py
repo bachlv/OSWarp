@@ -1,13 +1,21 @@
 import pytest
 
 from oswarp.firmware import (
+    FirmwareEntry,
+    FirmwareView,
+    attach_disks,
     boot_order_with,
     check_boot_id,
+    extract_partuuid,
     firmware_marks,
+    format_disk,
     parse_efibootmgr,
+    resolve_disk_for_path,
     _classify,
     _hint,
 )
+from oswarp.gui import _confirm_text, _row_label
+from oswarp.config import BOOT_NEXT, BOOT_ORDER
 
 EXPECTED_ORDER = ("0004", "0005", "0001", "0000", "0003", "0002")
 
@@ -202,3 +210,213 @@ class TestHint:
 
     def test_neither(self):
         assert _hint("EFI Network", "PciRoot(0x0)/Sata(1,0,0)") == ""
+
+
+class TestExtractPartuuid:
+    def test_gpt_at_start(self):
+        path = "HD(1,GPT,9AB9531A-2517-4999-9153-97B4A9634314,0x800,0x32000)/\\EFI\\fedora\\shimx64.efi"
+        assert extract_partuuid(path) == "9ab9531a-2517-4999-9153-97b4a9634314"
+
+    def test_gpt_nested_under_pci_path(self):
+        path = "PciRoot(0x0)/Pci(0x1d,0x0)/NVMe(0x1,00-00)/HD(2,GPT,11111111-2222-3333-4444-555555555555,0x800,0x1000)/File(\\EFI\\ubuntu\\grubx64.efi)"
+        assert extract_partuuid(path) == "11111111-2222-3333-4444-555555555555"
+
+    def test_mbr_with_0x_prefix(self):
+        assert extract_partuuid("HD(1,MBR,0x12345678,0x800,0x32000)/\\EFI\\boot\\bootx64.efi") == "12345678-01"
+
+    def test_mbr_zero_pads_short_signature(self):
+        assert extract_partuuid("HD(10,MBR,0xabc,0x800,0x32000)") == "00000abc-0a"
+
+    def test_non_partition_paths_return_empty(self):
+        assert extract_partuuid("PciRoot(0x0)/Pci(0x13,0x0)/Sata(1,0,0)") == ""
+        assert extract_partuuid("") == ""
+
+
+class TestFormatDisk:
+    def test_name_and_model(self):
+        assert format_disk("nvme0n1", "Samsung SSD 980 PRO 1TB") == "nvme0n1: Samsung SSD 980 PRO 1TB"
+
+    def test_collapses_whitespace_in_model(self):
+        assert format_disk("sda", "  CT1000MX500SSD1   \n") == "sda: CT1000MX500SSD1"
+
+    def test_name_only_when_model_empty(self):
+        assert format_disk("vda", "") == "vda"
+        assert format_disk("vda", "   ") == "vda"
+
+
+class TestResolveDiskForPath:
+    def test_nvme_partition_via_sysfs(self, tmp_path):
+        dev_dir = tmp_path / "dev"
+        part_dev = dev_dir / "nvme0n1p1"
+        by_partuuid = dev_dir / "disk" / "by-partuuid"
+        sys_devices_disk = tmp_path / "sys" / "devices" / "nvme0" / "nvme0n1"
+        sys_devices_part = sys_devices_disk / "nvme0n1p1"
+        sys_class_block = tmp_path / "sys" / "class" / "block"
+        sys_block = tmp_path / "sys" / "block"
+
+        dev_dir.mkdir(parents=True)
+        part_dev.write_text("", encoding="utf-8")
+        by_partuuid.mkdir(parents=True)
+        (by_partuuid / "9ab9531a-2517-4999-9153-97b4a9634314").symlink_to(part_dev)
+
+        (sys_devices_disk / "device").mkdir(parents=True)
+        (sys_devices_disk / "device" / "model").write_text("Samsung SSD 980 PRO 1TB\n", encoding="utf-8")
+        sys_devices_part.mkdir(parents=True)
+        (sys_devices_part / "partition").write_text("1\n", encoding="utf-8")
+        sys_class_block.mkdir(parents=True)
+        (sys_class_block / "nvme0n1p1").symlink_to(sys_devices_part)
+        sys_block.mkdir(parents=True)
+
+        path = "HD(1,GPT,9ab9531a-2517-4999-9153-97b4a9634314,0x800,0x32000)/\\EFI\\fedora\\shimx64.efi"
+        got = resolve_disk_for_path(
+            path,
+            by_partuuid_dir=by_partuuid,
+            sys_class_block_dir=sys_class_block,
+            sys_block_dir=sys_block,
+        )
+        assert got == "nvme0n1: Samsung SSD 980 PRO 1TB"
+
+    def test_sata_partition_without_model_falls_back_to_disk_name(self, tmp_path):
+        dev_dir = tmp_path / "dev"
+        part_dev = dev_dir / "vda1"
+        by_partuuid = dev_dir / "disk" / "by-partuuid"
+        sys_devices_disk = tmp_path / "sys" / "devices" / "virtio0" / "block" / "vda"
+        sys_devices_part = sys_devices_disk / "vda1"
+        sys_class_block = tmp_path / "sys" / "class" / "block"
+        sys_block = tmp_path / "sys" / "block"
+
+        dev_dir.mkdir(parents=True)
+        part_dev.write_text("", encoding="utf-8")
+        by_partuuid.mkdir(parents=True)
+        (by_partuuid / "12345678-01").symlink_to(part_dev)
+
+        sys_devices_part.mkdir(parents=True)
+        (sys_devices_part / "partition").write_text("1\n", encoding="utf-8")
+        sys_class_block.mkdir(parents=True)
+        (sys_class_block / "vda1").symlink_to(sys_devices_part)
+        sys_block.mkdir(parents=True)
+
+        got = resolve_disk_for_path(
+            "HD(1,MBR,0x12345678,0x800,0x32000)/\\EFI\\boot\\bootx64.efi",
+            by_partuuid_dir=by_partuuid,
+            sys_class_block_dir=sys_class_block,
+            sys_block_dir=sys_block,
+        )
+        assert got == "vda"
+
+    def test_falls_back_to_device_name_when_sysfs_absent(self, tmp_path):
+        dev_dir = tmp_path / "dev"
+        part_dev = dev_dir / "sda2"
+        by_partuuid = dev_dir / "disk" / "by-partuuid"
+
+        dev_dir.mkdir(parents=True)
+        part_dev.write_text("", encoding="utf-8")
+        by_partuuid.mkdir(parents=True)
+        (by_partuuid / "9ab9531a-2517-4999-9153-97b4a9634314").symlink_to(part_dev)
+
+        got = resolve_disk_for_path(
+            "HD(2,GPT,9ab9531a-2517-4999-9153-97b4a9634314,0x800,0x32000)/\\EFI\\ubuntu\\grubx64.efi",
+            by_partuuid_dir=by_partuuid,
+            sys_class_block_dir=tmp_path / "missing-class",
+            sys_block_dir=tmp_path / "missing-block",
+        )
+        assert got == "sda"
+
+    def test_unknown_partuuid_returns_empty(self, tmp_path):
+        got = resolve_disk_for_path(
+            "HD(1,GPT,9ab9531a-2517-4999-9153-97b4a9634314,0x800,0x32000)/\\EFI\\fedora\\shimx64.efi",
+            by_partuuid_dir=tmp_path / "empty",
+            sys_class_block_dir=tmp_path / "empty",
+            sys_block_dir=tmp_path / "empty",
+        )
+        assert got == ""
+
+
+class TestAttachDisks:
+    def test_caches_per_partuuid_and_attaches_disk(self, efibootmgr_verbose):
+        view = parse_efibootmgr(efibootmgr_verbose)
+        calls = []
+
+        def resolver(path: str) -> str:
+            calls.append(path)
+            if "9ab9531a-2517-4999-9153-97b4a9634314" in path:
+                return "nvme0n1: VMware Virtual NVMe Disk"
+            return ""
+
+        enriched = attach_disks(view, resolver=resolver)
+        by_id = {entry.boot_id: entry for entry in enriched.entries}
+        assert by_id["0004"].disk == "nvme0n1: VMware Virtual NVMe Disk"
+        assert by_id["0005"].disk == "nvme0n1: VMware Virtual NVMe Disk"
+        assert by_id["0002"].disk == ""
+        # Entries 0004 and 0005 share the same GPT PARTUUID, so resolver runs once for that ESP.
+        assert sum(1 for p in calls if "9ab9531a-2517-4999-9153-97b4a9634314" in p) == 1
+
+
+class TestGuiDiskDisplay:
+    def test_row_label_includes_disk_when_present(self):
+        entry = FirmwareEntry(
+            boot_id="0004",
+            title="Windows Boot Manager",
+            path="",
+            active=True,
+            hint="Windows",
+            disk="nvme0n1: Samsung SSD 980 PRO",
+        )
+        view = FirmwareView(order=("0004", "0005"), entries=(entry,))
+        assert _row_label(entry, view) == "Windows Boot Manager 〔DefaultBoot〕 · nvme0n1: Samsung SSD 980 PRO · Boot0004"
+
+    def test_row_label_omits_disk_when_empty(self):
+        entry = FirmwareEntry(
+            boot_id="0002",
+            title="EFI Network",
+            path="",
+            active=False,
+            hint="",
+            disk="",
+        )
+        view = FirmwareView(order=("0004", "0002"), entries=(entry,))
+        assert _row_label(entry, view) == "EFI Network · Boot0002 · Inactive"
+
+    def test_confirm_text_includes_disk(self):
+        entry = FirmwareEntry(
+            boot_id="0004",
+            title="Windows Boot Manager",
+            path="",
+            active=True,
+            hint="Windows",
+            disk="nvme0n1: Samsung SSD 980 PRO",
+        )
+        assert _confirm_text(entry, "", BOOT_NEXT) == (
+            "Reboot to Windows Boot Manager?\n"
+            "nvme0n1: Samsung SSD 980 PRO\n"
+            "\n"
+            "This will change only the next boot."
+        )
+
+    def test_confirm_text_without_disk_or_on_error(self):
+        entry = FirmwareEntry(
+            boot_id="0002",
+            title="EFI Network",
+            path="",
+            active=True,
+            hint="",
+            disk="",
+        )
+        assert _confirm_text(entry, "", BOOT_ORDER) == (
+            "Reboot to EFI Network?\n"
+            "\n"
+            "This will change the default boot order."
+        )
+        with_disk = FirmwareEntry(
+            boot_id="0004",
+            title="Windows Boot Manager",
+            path="",
+            active=True,
+            hint="Windows",
+            disk="nvme0n1: Samsung SSD 980 PRO",
+        )
+        assert _confirm_text(with_disk, "Could not set BootNext.", BOOT_NEXT) == (
+            "Could not set BootNext.\n"
+            "\n"
+            "This will change only the next boot."
+        )

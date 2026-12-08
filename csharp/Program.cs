@@ -59,7 +59,7 @@ namespace OSWarp
             {
                 int choice = Prompt.Ask(
                     "Reboot to " + target.Title + "?",
-                    Effect());
+                    Firmware.FormatRebootContent(target, Effect()));
                 if (choice == Prompt.Config)
                 {
                     int action = AskConfig();
@@ -188,11 +188,7 @@ namespace OSWarp
 
         static string RowLabel(FirmwareEntry entry, string defaultId)
         {
-            string title = entry.Title.Length > 0 ? entry.Title : entry.Id;
-            if (!string.IsNullOrEmpty(defaultId)
-                && string.Equals(entry.Id, defaultId, StringComparison.OrdinalIgnoreCase))
-                title += " 〔DefaultBoot〕";
-            return title + " · " + entry.Id;
+            return Firmware.FormatEntryLabel(entry, defaultId);
         }
 
         static void ChangeMode(string mode)
