@@ -9,6 +9,7 @@ namespace OSWarp
         public const string MethodLabel = "Boot method…";
         public const string EntryLabel = "Boot entry…";
         public const string SetupLabel = "Firmware setup…";
+        const int MaxCommandLinkEntries = 8;
 
         [STAThread]
         static void Main()
@@ -100,12 +101,15 @@ namespace OSWarp
 
         public static int AskConfig()
         {
-            return ListForm.Ask(
+            return Prompt.AskCommandLinks(
                 "What do you want to change?",
-                new string[] { MethodLabel, EntryLabel, SetupLabel },
-                "Cancel",
-                new Size(480, 300),
-                new Size(400, 240));
+                null,
+                new string[]
+                {
+                    MethodLabel + "\nNext boot only or permanent boot order",
+                    EntryLabel + "\nChoose which operating system to boot",
+                    SetupLabel + "\nReboot directly into UEFI / BIOS settings",
+                });
         }
 
         static bool RebootToFirmwareSetup()
@@ -136,12 +140,23 @@ namespace OSWarp
             string cancelText = canReturn ? "Back" : "Quit";
             while (true)
             {
-                int picked = ListForm.Ask(
-                    ListIntro(),
-                    EntryRows(),
-                    cancelText,
-                    new Size(900, 780),
-                    new Size(720, 560));
+                int picked;
+                if (Boot.Entries.Count <= MaxCommandLinkEntries)
+                {
+                    picked = Prompt.AskCommandLinks(
+                        "Choose the correct boot entry.",
+                        BootModeHint(),
+                        CommandLinkRows());
+                }
+                else
+                {
+                    picked = ListForm.Ask(
+                        ListIntro(),
+                        EntryRows(),
+                        cancelText,
+                        new Size(900, 780),
+                        new Size(720, 560));
+                }
                 if (picked < 0)
                     return null; // Canceled.
                 if (RememberEntry(Boot.Entries[picked]))
@@ -171,10 +186,23 @@ namespace OSWarp
             return "This will change the default boot order.";
         }
 
+        static string BootModeHint()
+        {
+            return Boot.Mode == "bootnext" ? "Next boot only" : "Permanent boot order";
+        }
+
         static string ListIntro()
         {
-            string hint = Boot.Mode == "bootnext" ? "Next boot only" : "Permanent boot order";
-            return "Choose the correct boot entry. (" + hint + ")";
+            return "Choose the correct boot entry. (" + BootModeHint() + ")";
+        }
+
+        static string[] CommandLinkRows()
+        {
+            string defaultId = Boot.Order.Count > 0 ? Boot.Order[0] : "";
+            string[] rows = new string[Boot.Entries.Count];
+            for (int i = 0; i < Boot.Entries.Count; i++)
+                rows[i] = Firmware.FormatCommandLink(Boot.Entries[i], defaultId);
+            return rows;
         }
 
         static string[] EntryRows()

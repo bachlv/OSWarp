@@ -183,6 +183,25 @@ namespace OSWarp
             return title + " · " + entry.Id;
         }
 
+        public static string FormatCommandLink(FirmwareEntry entry, string defaultId)
+        {
+            string title = CollapseWhitespace(entry.Title.Length > 0 ? entry.Title : entry.Id);
+            if (!string.IsNullOrEmpty(defaultId)
+                && string.Equals(entry.Id, defaultId, StringComparison.OrdinalIgnoreCase))
+                title += " 〔DefaultBoot〕";
+            string detail = !string.IsNullOrEmpty(entry.Disk)
+                ? CollapseWhitespace(entry.Disk) + " · " + entry.Id
+                : entry.Id;
+            return EscapeMnemonic(title) + "\n" + EscapeMnemonic(detail);
+        }
+
+        internal static string EscapeMnemonic(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return "";
+            return text.Replace("&", "&&");
+        }
+
         public static string FormatRebootContent(FirmwareEntry entry, string effect)
         {
             if (entry != null && !string.IsNullOrEmpty(entry.Disk))

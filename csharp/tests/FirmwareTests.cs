@@ -144,6 +144,21 @@ namespace OSWarp.Tests
             T.Eq("FormatRebootContent: without disk",
                 "This will change the default boot order.",
                 Firmware.FormatRebootContent(withoutDisk, "This will change the default boot order."));
+
+            T.Eq("FormatCommandLink: default with disk",
+                "Windows Boot Manager \u3014DefaultBoot\u3015\nDisk 0: Samsung SSD 980 PRO \u00B7 " + G1,
+                Firmware.FormatCommandLink(withDisk, G1.ToUpperInvariant()));
+            T.Eq("FormatCommandLink: without disk",
+                "EFI Network\n" + G2,
+                Firmware.FormatCommandLink(withoutDisk, G1));
+
+            var ampersand = new FirmwareEntry();
+            ampersand.Id = G3;
+            ampersand.Title = "OS & Recovery\nLoader";
+            ampersand.Disk = "Disk 1: A&B SSD";
+            T.Eq("FormatCommandLink: escapes ampersands and collapses newlines",
+                "OS && Recovery Loader\nDisk 1: A&&B SSD \u00B7 " + G3,
+                Firmware.FormatCommandLink(ampersand, G1));
         }
 
         static void DiskIndexResolution()

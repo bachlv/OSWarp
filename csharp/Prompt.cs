@@ -14,6 +14,10 @@ namespace OSWarp
         public const int NextChoice = 111;
         const int AllowCancel = 0x0008;
         const int UseMainIcon = 0x0002;
+        const int UseCommandLinks = 0x0010;
+        const int SizeToContent = 0x01000000;
+        const int CommonCancelButton = 0x0008;
+        const int CommandLinkBase = 1000;
 
         public static int Ask(string instruction, string content)
         {
@@ -75,6 +79,34 @@ namespace OSWarp
             }
         }
 
+        public static int AskCommandLinks(string instruction, string content, string[] items)
+        {
+            if (items == null || items.Length == 0)
+                return -1;
+            TaskDialogButton[] buttons = new TaskDialogButton[items.Length];
+            for (int i = 0; i < items.Length; i++)
+            {
+                buttons[i].Id = CommandLinkBase + i;
+                buttons[i].Text = items[i] ?? "";
+            }
+            int choice;
+            using (Icon icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
+            {
+                choice = AskWithIcon(
+                    instruction,
+                    content,
+                    icon,
+                    buttons,
+                    CommandLinkBase,
+                    IntPtr.Zero,
+                    UseCommandLinks | SizeToContent,
+                    CommonCancelButton);
+            }
+            if (choice >= CommandLinkBase && choice < CommandLinkBase + items.Length)
+                return choice - CommandLinkBase;
+            return -1;
+        }
+
         static int AskWithIcon(
             string instruction,
             string content,
@@ -82,6 +114,19 @@ namespace OSWarp
             TaskDialogButton[] buttons,
             int defaultButton,
             IntPtr owner)
+        {
+            return AskWithIcon(instruction, content, icon, buttons, defaultButton, owner, 0, 0);
+        }
+
+        static int AskWithIcon(
+            string instruction,
+            string content,
+            Icon icon,
+            TaskDialogButton[] buttons,
+            int defaultButton,
+            IntPtr owner,
+            int extraFlags,
+            int commonButtons)
         {
             int size = Marshal.SizeOf(typeof(TaskDialogButton));
             IntPtr buffer = Marshal.AllocHGlobal(size * buttons.Length);
@@ -93,7 +138,8 @@ namespace OSWarp
 
                 TaskDialogConfig config = new TaskDialogConfig();
                 config.cbSize = (uint)Marshal.SizeOf(typeof(TaskDialogConfig));
-                config.dwFlags = AllowCancel;
+                config.dwFlags = AllowCancel | extraFlags;
+                config.dwCommonButtons = commonButtons;
                 if (icon != null)
                 {
                     config.dwFlags |= UseMainIcon;
