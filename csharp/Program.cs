@@ -104,8 +104,8 @@ namespace OSWarp
                 "What do you want to change?",
                 new string[] { MethodLabel, EntryLabel, SetupLabel },
                 "Cancel",
-                new Size(420, 250),
-                new Size(340, 210));
+                new Size(480, 300),
+                new Size(400, 240));
         }
 
         static bool RebootToFirmwareSetup()
@@ -140,8 +140,8 @@ namespace OSWarp
                     ListIntro(),
                     EntryRows(),
                     cancelText,
-                    new Size(740, 520),
-                    new Size(540, 380));
+                    new Size(900, 780),
+                    new Size(720, 560));
                 if (picked < 0)
                     return null; // Canceled.
                 if (RememberEntry(Boot.Entries[picked]))
@@ -177,25 +177,18 @@ namespace OSWarp
             return "Choose the correct boot entry. (" + hint + ")";
         }
 
-        static ListRow[] EntryRows()
+        static string[] EntryRows()
         {
             string defaultId = Boot.Order.Count > 0 ? Boot.Order[0] : "";
-            ListRow[] rows = new ListRow[Boot.Entries.Count];
+            string[] rows = new string[Boot.Entries.Count];
             for (int i = 0; i < Boot.Entries.Count; i++)
-                rows[i] = BuildEntryRow(Boot.Entries[i], defaultId);
+                rows[i] = RowLabel(Boot.Entries[i], defaultId);
             return rows;
         }
 
-        static ListRow BuildEntryRow(FirmwareEntry entry, string defaultId)
+        static string RowLabel(FirmwareEntry entry, string defaultId)
         {
-            var row = new ListRow();
-            row.Title = entry.Title.Length > 0 ? entry.Title : entry.Id;
-            if (!string.IsNullOrEmpty(defaultId)
-                && string.Equals(entry.Id, defaultId, StringComparison.OrdinalIgnoreCase))
-                row.Badge = "DefaultBoot";
-            row.Detail = entry.Disk ?? "";
-            row.Subtle = entry.Id ?? "";
-            return row;
+            return Firmware.FormatEntryLabel(entry, defaultId);
         }
 
         static void ChangeMode(string mode)
