@@ -207,50 +207,54 @@ pub fn help_text(prog: &str) -> String {
     let version = env!("CARGO_PKG_VERSION");
     if prog == "oswarp" {
         format!(
-            "OSWarp {version} - Reboot between installed operating systems\n\
-\n\
-Usage:\n\
-  oswarp                                             Open the GUI\n\
-  oswarp --pick [kdialog|zenity|yad]                 Open the GUI boot entry picker\n\
-  oswarp list [--json]                               List firmware boot entries\n\
-  oswarp select [--next|--order] [-y] [--dry-run]    Choose an entry interactively and reboot\n\
-  oswarp reboot <selector> [--next|--order] [-y] [--dry-run]\n\
-                                                     Reboot to an entry by index or boot ID\n\
-  oswarp reboot --firmware [-y] [--dry-run]          Reboot into UEFI firmware setup\n\
-\n\
-Options:\n\
-  --next            Change only the next boot (bootnext)\n\
-  --order           Change the permanent boot order (bootorder)\n\
-  --firmware        Reboot into UEFI firmware setup (alias: --firmware-setup)\n\
-  --json            Output boot entries as JSON (with 'list')\n\
-  -y, --yes         Skip confirmation prompt\n\
-  --dry-run         Show what would happen without modifying firmware or rebooting\n\
-  -h, --help        Show this help message\n\
-  -V, --version     Show version\n"
+            concat!(
+                "OSWarp {version} - Reboot between installed operating systems\n",
+                "\n",
+                "Usage:\n",
+                "  oswarp                                             Open the GUI\n",
+                "  oswarp --pick [kdialog|zenity|yad]                 Open the GUI boot entry picker\n",
+                "  oswarp list [--json]                               List firmware boot entries\n",
+                "  oswarp select [--next|--order] [-y] [--dry-run]    Choose an entry interactively and reboot\n",
+                "  oswarp reboot <selector> [--next|--order] [-y] [--dry-run]\n",
+                "                                                     Reboot to an entry by index or boot ID\n",
+                "  oswarp reboot --firmware [-y] [--dry-run]          Reboot into UEFI firmware setup\n",
+                "\n",
+                "Options:\n",
+                "  --next            Change only the next boot (bootnext)\n",
+                "  --order           Change the permanent boot order (bootorder)\n",
+                "  --firmware        Reboot into UEFI firmware setup (alias: --firmware-setup)\n",
+                "  --json            Output boot entries as JSON (with 'list')\n",
+                "  -y, --yes         Skip confirmation prompt\n",
+                "  --dry-run         Show what would happen without modifying firmware or rebooting\n",
+                "  -h, --help        Show this help message\n",
+                "  -V, --version     Show version\n",
+            )
         )
     } else {
         format!(
-            "OSWarp CLI {version} - Reboot between installed operating systems\n\
-\n\
-Usage:\n\
-  {prog} list [--json]                               List firmware boot entries\n\
-  {prog} select [--next|--order] [-y] [--dry-run]    Choose an entry interactively and reboot\n\
-  {prog} reboot <selector> [--next|--order] [-y] [--dry-run]\n\
-                                                     Reboot to an entry by index or boot ID\n\
-  {prog} reboot --firmware [-y] [--dry-run]          Reboot into UEFI firmware setup\n\
-\n\
-Options:\n\
-  --next            Change only the next boot (bootnext)\n\
-  --order           Change the permanent boot order (bootorder)\n\
-  --firmware        Reboot into UEFI firmware setup (alias: --firmware-setup)\n\
-  --json            Output boot entries as JSON (with 'list')\n\
-  -y, --yes         Skip confirmation prompt\n\
-  --dry-run         Show what would happen without modifying firmware or rebooting\n\
-  -h, --help        Show this help message\n\
-  -V, --version     Show version\n\
-\n\
-GUI:\n\
-  Run OSWarp.exe for the desktop dialog, or OSWarp.exe --pick to open the entry picker.\n"
+            concat!(
+                "OSWarp CLI {version} - Reboot between installed operating systems\n",
+                "\n",
+                "Usage:\n",
+                "  {prog} list [--json]                               List firmware boot entries\n",
+                "  {prog} select [--next|--order] [-y] [--dry-run]    Choose an entry interactively and reboot\n",
+                "  {prog} reboot <selector> [--next|--order] [-y] [--dry-run]\n",
+                "                                                     Reboot to an entry by index or boot ID\n",
+                "  {prog} reboot --firmware [-y] [--dry-run]          Reboot into UEFI firmware setup\n",
+                "\n",
+                "Options:\n",
+                "  --next            Change only the next boot (bootnext)\n",
+                "  --order           Change the permanent boot order (bootorder)\n",
+                "  --firmware        Reboot into UEFI firmware setup (alias: --firmware-setup)\n",
+                "  --json            Output boot entries as JSON (with 'list')\n",
+                "  -y, --yes         Skip confirmation prompt\n",
+                "  --dry-run         Show what would happen without modifying firmware or rebooting\n",
+                "  -h, --help        Show this help message\n",
+                "  -V, --version     Show version\n",
+                "\n",
+                "GUI:\n",
+                "  Run OSWarp.exe for the desktop dialog, or OSWarp.exe --pick to open the entry picker.\n",
+            )
         )
     }
 }
@@ -1111,5 +1115,12 @@ mod tests {
         assert_eq!(code, EXIT_ERROR);
         assert!(stderr.contains("Could not read the full boot order"));
         assert!(backend.commits.borrow().is_empty());
+    }
+
+    #[test]
+    fn help_text_preserves_indentation() {
+        assert!(help_text("oswarp").contains("\n  oswarp list [--json]"));
+        assert!(help_text("oswarp-cli").contains("\n  oswarp-cli list [--json]"));
+        assert!(help_text("oswarp-cli").contains("\n  --dry-run"));
     }
 }
