@@ -10,4 +10,6 @@ pub use efibootmgr::{
     attach_disks, extract_partuuid, firmware_marks, format_linux_disk, parse_efibootmgr,
     resolve_disk_for_path, resolve_disk_for_path_in,
 };
-pub use elevate::{as_root, commit, explain_root, is_root, FIRMWARE_SETUP};
+pub use elevate::{
+    as_root, commit, commit_as_root, explain_root, is_root, pkexec_boot, FIRMWARE_SETUP,
+};

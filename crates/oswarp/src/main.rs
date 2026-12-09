@@ -7,7 +7,8 @@ mod windows_ui;
 fn main() {
     #[cfg(target_os = "windows")]
     {
-        windows_ui::run();
+        let pick_first = std::env::args().skip(1).any(|arg| arg == "--pick");
+        windows_ui::run(pick_first);
     }
 
     #[cfg(not(target_os = "windows"))]

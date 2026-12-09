@@ -19,7 +19,7 @@ const ENTRY_LABEL: &str = "Boot entry\u{2026}";
 const SETUP_LABEL: &str = "Firmware setup\u{2026}";
 const MAX_COMMAND_LINK_ENTRIES: usize = 8;
 
-pub fn run() {
+pub fn run(pick_first: bool) {
     init_common_controls();
 
     let cfg_path = default_config_path();
@@ -54,12 +54,19 @@ pub fn run() {
         return;
     }
 
-    let mut target = match resolve_target(&boot.entries, &settings.saved_id, "Linux") {
-        Some(found) => found.clone(),
-        None => match pick_entry(&boot, false) {
+    let mut target = if pick_first {
+        match pick_entry(&boot, false) {
             Some(picked) => picked,
             None => return,
-        },
+        }
+    } else {
+        match resolve_target(&boot.entries, &settings.saved_id, "Linux") {
+            Some(found) => found.clone(),
+            None => match pick_entry(&boot, false) {
+                Some(picked) => picked,
+                None => return,
+            },
+        }
     };
 
     loop {

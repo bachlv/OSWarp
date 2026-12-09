@@ -44,7 +44,7 @@ jobs:
           path: release-assets
 
       - name: Verify release assets
-        run: ls -lh release-assets/OSWarp.exe release-assets/OSWarp-linux-x64.tar.gz
+        run: ls -lh release-assets/OSWarp.exe release-assets/oswarp-cli.exe release-assets/OSWarp-linux-x64.tar.gz
 
       - name: Create or update GitHub Release
         env:
@@ -73,12 +73,14 @@ jobs:
             echo "Release $TAG already exists; uploading assets with --clobber"
             gh release upload "$TAG" \
               release-assets/OSWarp.exe \
+              release-assets/oswarp-cli.exe \
               release-assets/OSWarp-linux-x64.tar.gz \
               -R "$REPO" --clobber
           else
             args=(
               "$TAG"
               release-assets/OSWarp.exe
+              release-assets/oswarp-cli.exe
               release-assets/OSWarp-linux-x64.tar.gz
               -R "$REPO"
               --title "$TAG"

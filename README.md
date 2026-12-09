@@ -48,7 +48,36 @@ To try it without installing:
 
 ### Windows
 
-Download `OSWarp.exe` from GitHub Releases and put the single executable file wherever you like.
+Download `OSWarp.exe` (GUI) and optionally `oswarp-cli.exe` (terminal CLI) from GitHub Releases and place them wherever you like.
+
+## CLI
+
+On Linux, the single `oswarp` binary provides both GUI and CLI (in headless or SSH terminals, `pkexec` prompts in the terminal or you can run `sudo oswarp ...`). On Windows, use the companion console binary `oswarp-cli.exe` from an elevated terminal (or pass `--pick` to `OSWarp.exe` to jump straight to the GUI entry picker).
+
+```sh
+# List firmware boot entries (numbered, with container disk and boot ID)
+oswarp list
+oswarp list --json
+
+# Pick an entry interactively and reboot
+oswarp select
+oswarp select --next        # one-time next boot
+oswarp select --order       # permanent boot order
+
+# Reboot directly by 1-based index or exact boot ID
+oswarp reboot 2
+oswarp reboot 0005 --next --yes                 # Linux (or Boot0005)
+oswarp-cli reboot "{bootmgr}" --next --yes      # Windows
+
+# Preview without changing firmware or rebooting
+oswarp reboot 1 --dry-run
+
+# Reboot into UEFI firmware setup
+oswarp reboot --firmware
+
+# Open the GUI directly at the boot entry picker
+oswarp --pick
+```
 
 ## How it works
 
@@ -69,10 +98,10 @@ Requires a stable Rust toolchain (`rustup`):
 
 ```sh
 cargo test --workspace
-cargo build --release --package oswarp
+cargo build --release --workspace
 ```
 
-On Windows, the release binary is built at `target/release/oswarp.exe`. On Linux, it is built at `target/release/oswarp`.
+On Windows, the release binaries are built at `target/release/oswarp.exe` (GUI) and `target/release/oswarp-cli.exe` (CLI). On Linux, the single binary is built at `target/release/oswarp`.
 
 ## License
 
