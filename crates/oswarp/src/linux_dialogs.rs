@@ -168,6 +168,7 @@ pub fn interpret_confirm(tool: &str, code: i32, stdout: &str) -> ConfirmOutcome 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn list_argv(
     tool: &str,
     intro: &str,

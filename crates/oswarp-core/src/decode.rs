@@ -68,7 +68,7 @@ fn is_utf16le(data: &[u8]) -> bool {
     if data.len() >= 2 && data[0] == 0xFF && data[1] == 0xFE {
         return true;
     }
-    if data.len() < 8 || (data.len() % 2) != 0 {
+    if data.len() < 8 || !data.len().is_multiple_of(2) {
         return false;
     }
     let pairs = data.len() / 2;

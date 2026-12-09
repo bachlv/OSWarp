@@ -157,19 +157,22 @@ fn write_atomic(tmp: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(tmp, fs::Permissions::from_mode(0o600))?;
     }
-    if let Err(err) = fs::rename(tmp, target) {
-        // On Windows, fs::rename may fail if target exists on some filesystems; fall back to overwrite.
-        #[cfg(target_os = "windows")]
-        {
+    #[cfg(target_os = "windows")]
+    {
+        if let Err(err) = fs::rename(tmp, target) {
             if target.exists() {
                 fs::copy(tmp, target)?;
                 let _ = fs::remove_file(tmp);
                 return Ok(());
             }
+            return Err(err);
         }
-        return Err(err);
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::rename(tmp, target)
+    }
 }
 
 /// Returns the saved entry if still listed; otherwise returns the unique entry matching `hint`.
