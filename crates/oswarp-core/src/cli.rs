@@ -228,7 +228,8 @@ pub fn help_text(prog: &str) -> String {
                 "  --dry-run         Show what would happen without modifying firmware or rebooting\n",
                 "  -h, --help        Show this help message\n",
                 "  -V, --version     Show version\n",
-            )
+            ),
+            version = version
         )
     } else {
         format!(
@@ -254,7 +255,9 @@ pub fn help_text(prog: &str) -> String {
                 "\n",
                 "GUI:\n",
                 "  Run OSWarp.exe for the desktop dialog, or OSWarp.exe --pick to open the entry picker.\n",
-            )
+            ),
+            version = version,
+            prog = prog
         )
     }
 }
