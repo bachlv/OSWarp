@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![cfg_attr(target_os = "windows", allow(dead_code))]
 
 use std::collections::HashSet;
 use std::env;

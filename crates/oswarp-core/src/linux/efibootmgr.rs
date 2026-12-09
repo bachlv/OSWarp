@@ -1,16 +1,11 @@
 use std::collections::HashMap;
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 
-use crate::config::{default_config_path, save_config, IdFormat};
 use crate::model::{
-    boot_order_with, check_linux_boot_id, collapse_whitespace, hint, normalize_guid,
-    parse_mbr_signature, BootMode, FirmwareCatalog, FirmwareEntry,
+    check_linux_boot_id, collapse_whitespace, hint, normalize_guid, parse_mbr_signature,
+    FirmwareCatalog, FirmwareEntry,
 };
-
-pub const FIRMWARE_SETUP: &str = "firmwaresetup";
 
 const DEFAULT_BY_PARTUUID: &str = "/dev/disk/by-partuuid";
 const DEFAULT_SYS_CLASS_BLOCK: &str = "/sys/class/block";
@@ -85,20 +80,18 @@ fn parse_entry_line(line: &str) -> Option<(String, bool, &str)> {
     if rest.len() < 5 {
         return None;
     }
-    let id_part = &rest[..4];
-    let boot_id = check_linux_boot_id(id_part).ok()?;
+    let boot_id = check_linux_boot_id(&rest[..4]).ok()?;
     let after_id = &rest[4..];
     let (active, after_star) = if let Some(s) = after_id.strip_prefix('*') {
         (true, s)
     } else {
         (false, after_id)
     };
-    let mut chars = after_star.chars();
-    let first = chars.next()?;
+    let first = after_star.chars().next()?;
     if !first.is_whitespace() {
         return None;
     }
-    let body = after_star.trim_start_matches(|c: char| c.is_whitespace());
+    let body = after_star.trim_start_matches(char::is_whitespace);
     Some((boot_id, active, body))
 }
 
@@ -138,7 +131,7 @@ pub fn extract_partuuid(path: &str) -> String {
                     parse_mbr_signature(parts[2]),
                 ) {
                     if part_num > 0 {
-                        return format!("{:08x}-{:02x}", sig, part_num);
+                        return format!("{sig:08x}-{part_num:02x}");
                     }
                 }
             }
@@ -175,7 +168,7 @@ pub fn format_linux_disk(disk_name: &str, model: &str) -> String {
     if cleaned_model.is_empty() {
         name.to_string()
     } else {
-        format!("{}: {}", name, cleaned_model)
+        format!("{name}: {cleaned_model}")
     }
 }
 
@@ -310,316 +303,22 @@ fn read_disk_model(disk_name: &str, disk_dir: Option<&Path>, sys_block_dir: &Pat
     String::new()
 }
 
-pub fn which(name: &str) -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        let candidate = dir.join(name);
-        if is_executable(&candidate) {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    if !meta.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        (meta.permissions().mode() & 0o111) != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
-}
-
-pub fn package_tips(package: &str) -> String {
-    package_tips_with(
-        package,
-        which("apt-get").is_some(),
-        which("dnf").is_some(),
-        which("pacman").is_some(),
-    )
-}
-
-pub fn package_tips_with(package: &str, has_apt: bool, has_dnf: bool, has_pacman: bool) -> String {
-    if has_apt {
-        format!("sudo apt install {package}")
-    } else if has_dnf {
-        format!("sudo dnf install {package}")
-    } else if has_pacman {
-        format!("sudo pacman -S {package}")
-    } else {
-        format!("Please install {package}")
-    }
-}
-
-pub fn read_firmware() -> Result<FirmwareCatalog, String> {
-    let output = run_efibootmgr(&["-v"])?;
-    check_output(&output, "efibootmgr could not read firmware boot entries.")?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(attach_disks(parse_efibootmgr(&stdout), resolve_disk_for_path))
-}
-
-pub fn set_bootnext(boot_id: &str) -> Result<(), String> {
-    let (entry, _catalog) = require_entry(boot_id)?;
-    let output = run_efibootmgr(&["-n", &entry.id])?;
-    check_output(&output, "Could not set BootNext.")
-}
-
-pub fn clear_bootnext() -> Result<(), String> {
-    let listed = run_efibootmgr(&[])?;
-    check_output(&listed, "Could not read BootNext.")?;
-    let stdout = String::from_utf8_lossy(&listed.stdout);
-    if !stdout.lines().any(|l| l.starts_with("BootNext:")) {
-        return Ok(());
-    }
-    let output = run_efibootmgr(&["-N"])?;
-    check_output(&output, "Could not clear BootNext.")
-}
-
-pub fn set_boot_order(boot_id: &str) -> Result<(), String> {
-    let (entry, catalog) = require_entry(boot_id)?;
-    let next = boot_order_with(&catalog.order, &entry.id, |id| {
-        check_linux_boot_id(id).is_ok()
-    })
-    .map_err(|_| "Could not read the full boot order. Nothing was changed.".to_string())?;
-    let joined = next.join(",");
-    let output = run_efibootmgr(&["-o", &joined])?;
-    check_output(&output, "Could not set BootOrder.")
-}
-
-pub fn reboot() -> Result<(), String> {
-    let mut failure: Option<String> = None;
-    if let Some(systemctl) = which("systemctl") {
-        match run_command(&systemctl, &["reboot"], "Could not reboot.") {
-            Ok(()) => return Ok(()),
-            Err(err) => failure = Some(err),
-        }
-    }
-    if let Some(shutdown) = which("shutdown") {
-        match run_command(&shutdown, &["-r", "now"], "Could not reboot.") {
-            Ok(()) => return Ok(()),
-            Err(err) => failure = Some(err),
-        }
-    }
-    Err(failure.unwrap_or_else(|| "No tool for reboot found.".to_string()))
-}
-
-pub fn reboot_firmware_setup() -> Result<(), String> {
-    let Some(systemctl) = which("systemctl") else {
-        return Err("systemctl was not found.".to_string());
-    };
-    run_command(
-        &systemctl,
-        &["reboot", "--firmware-setup"],
-        "Could not reboot.",
-    )
-}
-
-fn require_entry(boot_id: &str) -> Result<(FirmwareEntry, FirmwareCatalog), String> {
-    let normalized = check_linux_boot_id(boot_id)
-        .map_err(|_| "The boot entry id is not valid.".to_string())?;
-    let catalog = read_firmware()?;
-    let matched = catalog
-        .entries
-        .iter()
-        .find(|item| item.id == normalized)
-        .cloned()
-        .ok_or_else(|| "That boot entry is not in the list.".to_string())?;
-    Ok((matched, catalog))
-}
-
-fn run_efibootmgr(args: &[&str]) -> Result<Output, String> {
-    let Some(tool) = which("efibootmgr") else {
-        return Err(format!(
-            "efibootmgr was not found. Please install it: {}",
-            package_tips("efibootmgr")
-        ));
-    };
-    Command::new(tool)
-        .args(args)
-        .output()
-        .map_err(|e| format!("Could not run efibootmgr: {e}"))
-}
-
-fn run_command(program: &Path, args: &[&str], fallback: &str) -> Result<(), String> {
-    let output = Command::new(program)
-        .args(args)
-        .output()
-        .map_err(|e| {
-            let msg = e.to_string();
-            if msg.is_empty() {
-                fallback.to_string()
-            } else {
-                msg
-            }
-        })?;
-    check_output(&output, fallback)
-}
-
-fn check_output(output: &Output, fallback: &str) -> Result<(), String> {
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let detail = if !stderr.is_empty() { stderr } else { stdout };
-    if detail.is_empty() {
-        Err(fallback.to_string())
-    } else {
-        Err(detail)
-    }
-}
-
-pub fn explain_root(output: &str, code: i32) -> String {
-    let text = output.trim();
-    let low = text.to_ascii_lowercase();
-    if code == 126 {
-        return "Authorization was cancelled. Boot entries were not changed.".to_string();
-    }
-    if low.contains("no authentication agent") {
-        let detail = if text.is_empty() {
-            "No authentication agent found."
-        } else {
-            text
-        };
-        return format!("No authentication agent was found. Boot entries were not changed.\n{detail}");
-    }
-    if low.contains("not authorized") || low.contains("authentication failed") {
-        let detail = if text.is_empty() {
-            "Not authorized"
-        } else {
-            text
-        };
-        return format!("Authorization did not finish. Boot entries were not changed.\n{detail}");
-    }
-    text.to_string()
-}
-
-pub fn commit(boot_id: Option<&str>, mode: &str) -> Result<(), String> {
-    if mode == FIRMWARE_SETUP {
-        return reboot_firmware_setup();
-    }
-    let Some(id) = boot_id else {
-        return Err("The boot entry id is not valid.".to_string());
-    };
-    match BootMode::parse(mode) {
-        Some(BootMode::BootNext) => {
-            set_bootnext(id)?;
-            reboot().map_err(|e| format!("The next boot was changed, but the reboot did not happen.\n{e}"))
-        }
-        Some(BootMode::BootOrder) => {
-            set_boot_order(id)?;
-            clear_bootnext().map_err(|e| {
-                format!("The boot order was changed, but the next-boot setting could not be cleared.\n{e}")
-            })?;
-            reboot().map_err(|e| format!("The boot order was changed, but the reboot did not happen.\n{e}"))
-        }
-        None => Err("The boot setting is not valid.".to_string()),
-    }
-}
-
-pub fn is_root() -> bool {
-    #[cfg(unix)]
-    unsafe {
-        libc::geteuid() == 0
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
-}
-
-pub fn as_root(boot_id: Option<&str>, mode: &str) -> Result<(), String> {
-    let save_note = if mode == FIRMWARE_SETUP {
-        String::new()
-    } else if let (Some(parsed_mode), Some(id)) = (BootMode::parse(mode), boot_id) {
-        match save_config(&default_config_path(), parsed_mode, id, IdFormat::LinuxHex4) {
-            Ok(()) => String::new(),
-            Err(exc) => format!("The choice could not be saved: {exc}"),
-        }
-    } else {
-        String::new()
-    };
-
-    let result = if is_root() {
-        commit(boot_id, mode)
-    } else {
-        elevate_commit(boot_id, mode)
-    };
-
-    match result {
-        Ok(()) => Ok(()),
-        Err(mut msg) => {
-            if !save_note.is_empty() {
-                if msg.is_empty() {
-                    msg = save_note;
-                } else {
-                    msg = format!("{msg}\n{save_note}");
-                }
-            }
-            Err(msg)
-        }
-    }
-}
-
-fn elevate_commit(boot_id: Option<&str>, mode: &str) -> Result<(), String> {
-    let Some(pkexec) = which("pkexec") else {
-        return Err("Could not find pkexec.".to_string());
-    };
-    let helper = env::current_exe().map_err(|e| format!("Could not locate oswarp binary: {e}"))?;
-    let mut cmd = Command::new(pkexec);
-    cmd.arg(&helper);
-    if let Some(id) = boot_id {
-        cmd.arg(id);
-    }
-    cmd.arg(mode);
-
-    let output = cmd.output().map_err(|e| e.to_string())?;
-    let code = output.status.code().unwrap_or(1);
-    if code == 0 {
-        return Ok(());
-    }
-    let combined = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    Err(explain_root(&combined, code))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const PLAIN: &str = include_str!("../tests/test-data/efibootmgr.txt");
-    const VERBOSE: &str = include_str!("../tests/test-data/efibootmgr-verbose.txt");
-
-    #[cfg(unix)]
-    fn temp_dir(name: &str) -> PathBuf {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = env::temp_dir().join(format!("oswarp-lin-{name}-{nanos}"));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    const PLAIN: &str = include_str!("../../tests/test-data/efibootmgr.txt");
+    const VERBOSE: &str = include_str!("../../tests/test-data/efibootmgr-verbose.txt");
 
     #[test]
     fn parse_verbose_and_plain_match() {
         let verbose = parse_efibootmgr(VERBOSE);
         let plain = parse_efibootmgr(PLAIN);
         assert_eq!(plain, verbose);
-        assert_eq!(verbose.order, vec!["0004", "0005", "0001", "0000", "0003", "0002"]);
+        assert_eq!(
+            verbose.order,
+            vec!["0004", "0005", "0001", "0000", "0003", "0002"]
+        );
         assert_eq!(verbose.entries.len(), 6);
         assert!(verbose.entries.iter().all(|e| e.active));
 
@@ -637,7 +336,8 @@ mod tests {
 
     #[test]
     fn parse_edge_cases() {
-        let inactive = parse_efibootmgr("BootOrder: 0001\nBoot0001  Old Entry\t\\EFI\\old\\grubx64.efi\n");
+        let inactive =
+            parse_efibootmgr("BootOrder: 0001\nBoot0001  Old Entry\t\\EFI\\old\\grubx64.efi\n");
         assert!(!inactive.entries[0].active);
         assert_eq!(inactive.entries[0].hint, "Linux");
 
@@ -653,18 +353,25 @@ mod tests {
     #[test]
     fn extract_partuuid_cases() {
         assert_eq!(
-            extract_partuuid("HD(1,GPT,9AB9531A-2517-4999-9153-97B4A9634314,0x800,0x32000)/\\EFI\\fedora\\shimx64.efi"),
+            extract_partuuid(
+                "HD(1,GPT,9AB9531A-2517-4999-9153-97B4A9634314,0x800,0x32000)/\\EFI\\fedora\\shimx64.efi"
+            ),
             "9ab9531a-2517-4999-9153-97b4a9634314"
         );
         assert_eq!(
-            extract_partuuid("PciRoot(0x0)/Pci(0x1d,0x0)/NVMe(0x1,00-00)/HD(2,GPT,11111111-2222-3333-4444-555555555555,0x800,0x1000)/File(\\EFI\\ubuntu\\grubx64.efi)"),
+            extract_partuuid(
+                "PciRoot(0x0)/Pci(0x1d,0x0)/NVMe(0x1,00-00)/HD(2,GPT,11111111-2222-3333-4444-555555555555,0x800,0x1000)/File(\\EFI\\ubuntu\\grubx64.efi)"
+            ),
             "11111111-2222-3333-4444-555555555555"
         );
         assert_eq!(
             extract_partuuid("HD(1,MBR,0x12345678,0x800,0x32000)/\\EFI\\boot\\bootx64.efi"),
             "12345678-01"
         );
-        assert_eq!(extract_partuuid("HD(10,MBR,0xabc,0x800,0x32000)"), "00000abc-0a");
+        assert_eq!(
+            extract_partuuid("HD(10,MBR,0xabc,0x800,0x32000)"),
+            "00000abc-0a"
+        );
         assert_eq!(extract_partuuid("PciRoot(0x0)/Pci(0x13,0x0)/Sata(1,0,0)"), "");
     }
 
@@ -685,16 +392,21 @@ mod tests {
         assert_eq!(by_id["0004"].disk, "nvme0n1: VMware Virtual NVMe Disk");
         assert_eq!(by_id["0005"].disk, "nvme0n1: VMware Virtual NVMe Disk");
         assert_eq!(by_id["0002"].disk, "");
-        // 6 entries total, but 0004 and 0005 share the same GPT PARTUUID => 5 resolver calls.
         assert_eq!(calls, 5);
     }
 
     #[cfg(unix)]
     #[test]
     fn resolve_disk_via_fake_sysfs() {
+        use std::env;
         use std::os::unix::fs::symlink;
+        use std::time::{SystemTime, UNIX_EPOCH};
 
-        let root = temp_dir("sysfs");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = env::temp_dir().join(format!("oswarp-lin-sysfs-{nanos}"));
         let dev_dir = root.join("dev");
         let part_dev = dev_dir.join("nvme0n1p1");
         let by_partuuid = dev_dir.join("disk").join("by-partuuid");
@@ -705,21 +417,29 @@ mod tests {
 
         fs::create_dir_all(&by_partuuid).unwrap();
         fs::write(&part_dev, "").unwrap();
-        symlink(&part_dev, by_partuuid.join("9ab9531a-2517-4999-9153-97b4a9634314")).unwrap();
+        symlink(
+            &part_dev,
+            by_partuuid.join("9ab9531a-2517-4999-9153-97b4a9634314"),
+        )
+        .unwrap();
 
         fs::create_dir_all(sys_disk.join("device")).unwrap();
-        fs::write(sys_disk.join("device").join("model"), "Samsung SSD 980 PRO 1TB\n").unwrap();
+        fs::write(
+            sys_disk.join("device").join("model"),
+            "Samsung SSD 980 PRO 1TB\n",
+        )
+        .unwrap();
         fs::create_dir_all(&sys_part).unwrap();
         fs::write(sys_part.join("partition"), "1\n").unwrap();
         fs::create_dir_all(&sys_class).unwrap();
         symlink(&sys_part, sys_class.join("nvme0n1p1")).unwrap();
         fs::create_dir_all(&sys_block).unwrap();
 
-        let path = "HD(1,GPT,9ab9531a-2517-4999-9153-97b4a9634314,0x800,0x32000)/\\EFI\\fedora\\shimx64.efi";
+        let path =
+            "HD(1,GPT,9ab9531a-2517-4999-9153-97b4a9634314,0x800,0x32000)/\\EFI\\fedora\\shimx64.efi";
         let got = resolve_disk_for_path_in(path, &by_partuuid, &sys_class, &sys_block);
         assert_eq!(got, "nvme0n1: Samsung SSD 980 PRO 1TB");
 
-        // Fallback to parent device name when sysfs is missing.
         let sda_dev = dev_dir.join("sda2");
         fs::write(&sda_dev, "").unwrap();
         symlink(&sda_dev, by_partuuid.join("12345678-02")).unwrap();
@@ -732,21 +452,5 @@ mod tests {
         assert_eq!(got_fallback, "sda");
 
         let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn package_tip_variants() {
-        assert_eq!(package_tips_with("kdialog", true, false, false), "sudo apt install kdialog");
-        assert_eq!(package_tips_with("kdialog", false, true, false), "sudo dnf install kdialog");
-        assert_eq!(package_tips_with("kdialog", false, false, true), "sudo pacman -S kdialog");
-        assert_eq!(package_tips_with("kdialog", false, false, false), "Please install kdialog");
-    }
-
-    #[test]
-    fn explain_root_messages() {
-        assert!(explain_root("", 126).contains("cancelled"));
-        assert!(explain_root("No authentication agent found", 127).contains("authentication agent"));
-        assert!(explain_root("Not authorized", 127).contains("Authorization did not finish"));
-        assert_eq!(explain_root("custom error", 1), "custom error");
     }
 }

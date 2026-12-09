@@ -3,7 +3,7 @@ use std::mem;
 use std::path::PathBuf;
 use std::process::Command;
 
-use windows::core::{w, HSTRING, PCWSTR};
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, BOOL, HANDLE, LUID};
 use windows::Win32::Security::{
     AdjustTokenPrivileges, AllocateAndInitializeSid, CheckTokenMembership, FreeSid,
@@ -219,8 +219,4 @@ pub fn is_admin() -> bool {
         FreeSid(sid);
         ok && member.as_bool()
     }
-}
-
-pub fn hstring(s: &str) -> HSTRING {
-    HSTRING::from(s)
 }

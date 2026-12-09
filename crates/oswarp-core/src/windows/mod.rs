@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod bcd;
+mod disk;
 
 use crate::config::{default_config_path, save_config, IdFormat};
 use crate::model::{boot_order_with, valid_windows_id, BootMode, FirmwareCatalog, FirmwareEntry};
