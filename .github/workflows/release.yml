@@ -1,4 +1,4 @@
-name: Release Windows x64
+name: Release
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: 'Release tag (e.g. v2.0.0)'
         required: true
         type: string
       prerelease:
@@ -23,7 +23,7 @@ on:
 
 jobs:
   build-and-test:
-    uses: ./.github/workflows/windows-x64.yml
+    uses: ./.github/workflows/ci.yml
 
   release:
     needs: build-and-test
@@ -31,14 +31,20 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download OSWarp.exe artifact
+      - name: Download Windows x64 artifact
         uses: actions/download-artifact@v4
         with:
           name: OSWarp-windows-x64
           path: release-assets
 
-      - name: Verify release asset
-        run: ls -lh release-assets/OSWarp.exe
+      - name: Download Linux x64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: OSWarp-linux-x64
+          path: release-assets
+
+      - name: Verify release assets
+        run: ls -lh release-assets/OSWarp.exe release-assets/OSWarp-linux-x64.tar.gz
 
       - name: Create or update GitHub Release
         env:
@@ -64,12 +70,16 @@ jobs:
           fi
 
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; uploading asset with --clobber"
-            gh release upload "$TAG" release-assets/OSWarp.exe -R "$REPO" --clobber
+            echo "Release $TAG already exists; uploading assets with --clobber"
+            gh release upload "$TAG" \
+              release-assets/OSWarp.exe \
+              release-assets/OSWarp-linux-x64.tar.gz \
+              -R "$REPO" --clobber
           else
             args=(
               "$TAG"
               release-assets/OSWarp.exe
+              release-assets/OSWarp-linux-x64.tar.gz
               -R "$REPO"
               --title "$TAG"
               --generate-notes
