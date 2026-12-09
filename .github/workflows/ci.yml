@@ -33,38 +33,75 @@ jobs:
       - name: Run unit and live UEFI/BCD integration tests
         run: cargo test --workspace -- --nocapture
 
-      - name: Build Windows x64 release binary
-        run: cargo build --release --package oswarp
+      - name: Build Windows x64 release binaries
+        run: cargo build --release --package oswarp --package oswarp-cli
 
-      - name: Stage and verify Windows x64 single-file OSWarp.exe
+      - name: Stage and verify Windows x64 binaries
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $builtExe = Join-Path $PWD 'target\release\oswarp.exe'
-          if (-not (Test-Path $builtExe)) {
-            throw "Expected x64 binary not found at $builtExe"
-          }
-
           $stageDir = Join-Path $PWD 'dist\windows-x64'
           New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
-          $stagedExe = Join-Path $stageDir 'OSWarp.exe'
-          Copy-Item -Path $builtExe -Destination $stagedExe -Force
 
-          # Verify PE header is x64 (IMAGE_FILE_MACHINE_AMD64 = 0x8664).
-          $bytes = [System.IO.File]::ReadAllBytes($stagedExe)
-          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
-          $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
-          if ($machine -ne 0x8664) {
-            throw ("Expected PE machine 0x8664 (x64), got 0x{0:X4}" -f $machine)
+          $targets = @(
+            @{ Src = 'target\release\oswarp.exe'; Dst = 'OSWarp.exe'; Subsystem = 2 },
+            @{ Src = 'target\release\oswarp-cli.exe'; Dst = 'oswarp-cli.exe'; Subsystem = 3 }
+          )
+
+          foreach ($item in $targets) {
+            $builtExe = Join-Path $PWD $item.Src
+            if (-not (Test-Path $builtExe)) {
+              throw "Expected x64 binary not found at $builtExe"
+            }
+            $stagedExe = Join-Path $stageDir $item.Dst
+            Copy-Item -Path $builtExe -Destination $stagedExe -Force
+
+            # Verify PE header is x64 (0x8664) and matches expected subsystem (2=GUI, 3=CUI).
+            $bytes = [System.IO.File]::ReadAllBytes($stagedExe)
+            $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+            if ($machine -ne 0x8664) {
+              throw ("$($item.Dst): expected PE machine 0x8664 (x64), got 0x{0:X4}" -f $machine)
+            }
+            $subsystem = [System.BitConverter]::ToUInt16($bytes, $peOffset + 24 + 68)
+            if ($subsystem -ne $item.Subsystem) {
+              throw ("$($item.Dst): expected PE subsystem $($item.Subsystem), got $subsystem")
+            }
           }
 
           Get-ChildItem -Path $stageDir
 
-      - name: Upload OSWarp.exe artifact
+      - name: Smoke-test Windows CLI against live UEFI/BCD
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cli = Join-Path $PWD 'dist\windows-x64\oswarp-cli.exe'
+
+          & $cli --help
+          if ($LASTEXITCODE -ne 0) { throw "oswarp-cli --help failed with $LASTEXITCODE" }
+
+          & $cli list
+          if ($LASTEXITCODE -ne 0) { throw "oswarp-cli list failed with $LASTEXITCODE" }
+
+          $jsonRaw = & $cli list --json
+          if ($LASTEXITCODE -ne 0) { throw "oswarp-cli list --json failed with $LASTEXITCODE" }
+          $entries = @($jsonRaw | Out-String | ConvertFrom-Json)
+          if ($entries.Count -lt 1) { throw "Expected at least 1 boot entry from list --json" }
+          Write-Host "Parsed $($entries.Count) JSON boot entries."
+
+          & $cli reboot 1 --dry-run
+          if ($LASTEXITCODE -ne 0) { throw "oswarp-cli reboot 1 --dry-run failed with $LASTEXITCODE" }
+
+          & $cli reboot --firmware --dry-run
+          if ($LASTEXITCODE -ne 0) { throw "oswarp-cli reboot --firmware --dry-run failed with $LASTEXITCODE" }
+
+      - name: Upload Windows x64 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: OSWarp-windows-x64
-          path: dist/windows-x64/OSWarp.exe
+          path: |
+            dist/windows-x64/OSWarp.exe
+            dist/windows-x64/oswarp-cli.exe
           if-no-files-found: error
 
   linux-x64:
@@ -91,6 +128,21 @@ jobs:
 
       - name: Build Linux x64 release binary
         run: cargo build --release --package oswarp
+
+      - name: Smoke-test Linux CLI commands
+        run: |
+          set -euo pipefail
+          ./target/release/oswarp --help
+          ./target/release/oswarp --version
+          ./target/release/oswarp reboot --firmware --dry-run
+          set +e
+          ./target/release/oswarp unknown-command
+          code=$?
+          set -e
+          if [ "$code" -ne 2 ]; then
+            echo "Expected exit code 2 for unknown command, got $code" >&2
+            exit 1
+          fi
 
       - name: Package Linux x64 release archive
         run: |

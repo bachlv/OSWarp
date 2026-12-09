@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
 
+use oswarp_core::cli::run_native;
 use oswarp_core::config::{
     default_config_path, load_config, resolve_target, save_config, IdFormat, BOOT_NEXT, BOOT_ORDER,
 };
@@ -15,29 +16,69 @@ use super::dialogs::{
 };
 
 const DIALOG_TOOLS: [&str; 3] = ["kdialog", "zenity", "yad"];
+const PICK_FLAG: &str = "--pick";
 const CONFIG_BOOT: &str = "boot";
 const CONFIG_ENTRIES: &str = "entries";
 const CONFIG_FIRMWARE: &str = "firmware";
 
+#[derive(Debug, PartialEq, Eq)]
+enum LaunchMode<'a> {
+    Pkexec {
+        boot_id: Option<String>,
+        mode: String,
+    },
+    Gui {
+        tool: Option<&'a str>,
+        pick_first: bool,
+    },
+    Cli,
+}
+
 pub fn main_with_args(args: &[String]) -> i32 {
-    if let Some((boot_id, mode)) = pkexec_boot(args, is_root(), env::var_os("PKEXEC_UID").is_some())
-    {
-        return match commit(boot_id.as_deref(), &mode) {
+    match classify_launch(args, is_root(), env::var_os("PKEXEC_UID").is_some()) {
+        LaunchMode::Pkexec { boot_id, mode } => match commit(boot_id.as_deref(), &mode) {
             Ok(()) => 0,
             Err(err) => {
                 eprintln!("{err}");
                 1
             }
-        };
+        },
+        LaunchMode::Gui { tool, pick_first } => run_gui(tool, pick_first),
+        LaunchMode::Cli => run_native("oswarp", args),
     }
-    run_gui(requested_dialog(args))
 }
 
-fn requested_dialog(args: &[String]) -> Option<&str> {
-    if args.len() == 1 && DIALOG_TOOLS.contains(&args[0].as_str()) {
-        return Some(args[0].as_str());
+fn classify_launch<'a>(args: &'a [String], root: bool, has_pkexec_uid: bool) -> LaunchMode<'a> {
+    if let Some((boot_id, mode)) = pkexec_boot(args, root, has_pkexec_uid) {
+        return LaunchMode::Pkexec { boot_id, mode };
     }
-    None
+    match args {
+        [] => LaunchMode::Gui {
+            tool: None,
+            pick_first: false,
+        },
+        [only] if only == PICK_FLAG => LaunchMode::Gui {
+            tool: None,
+            pick_first: true,
+        },
+        [only] if DIALOG_TOOLS.contains(&only.as_str()) => LaunchMode::Gui {
+            tool: Some(only.as_str()),
+            pick_first: false,
+        },
+        [first, second] if first == PICK_FLAG && DIALOG_TOOLS.contains(&second.as_str()) => {
+            LaunchMode::Gui {
+                tool: Some(second.as_str()),
+                pick_first: true,
+            }
+        }
+        [first, second] if DIALOG_TOOLS.contains(&first.as_str()) && second == PICK_FLAG => {
+            LaunchMode::Gui {
+                tool: Some(first.as_str()),
+                pick_first: true,
+            }
+        }
+        _ => LaunchMode::Cli,
+    }
 }
 
 fn pkexec_boot(
@@ -57,7 +98,7 @@ fn pkexec_boot(
     None
 }
 
-fn run_gui(name: Option<&str>) -> i32 {
+fn run_gui(name: Option<&str>, pick_first: bool) -> i32 {
     let tool = match name {
         None => match find_dialog_tool() {
             Some(path) => path,
@@ -82,7 +123,7 @@ fn run_gui(name: Option<&str>) -> i32 {
         eprintln!("No display was found. OSWarp needs a graphical session.");
         return 1;
     }
-    session(&tool)
+    session(&tool, pick_first)
 }
 
 fn has_display() -> bool {
@@ -107,7 +148,7 @@ fn find_dialog_tool() -> Option<String> {
     present.remove(chosen)
 }
 
-fn session(tool: &str) -> i32 {
+fn session(tool: &str, pick_first: bool) -> i32 {
     let cfg_path = default_config_path();
     let settings = load_config(&cfg_path, IdFormat::LinuxHex4);
     let mut boot = match settings.boot {
@@ -145,12 +186,19 @@ fn session(tool: &str) -> i32 {
         return 1;
     }
 
-    let mut target = match resolve_target(&catalog.entries, &settings.saved_id, "Windows") {
-        Some(found) => found.clone(),
-        None => match pick_entry(tool, &catalog, false, boot) {
+    let mut target = if pick_first {
+        match pick_entry(tool, &catalog, false, boot) {
             Some(picked) => picked,
             None => return 0,
-        },
+        }
+    } else {
+        match resolve_target(&catalog.entries, &settings.saved_id, "Windows") {
+            Some(found) => found.clone(),
+            None => match pick_entry(tool, &catalog, false, boot) {
+                Some(picked) => picked,
+                None => return 0,
+            },
+        }
     };
 
     let mut error = String::new();
@@ -356,5 +404,58 @@ mod tests {
         assert_eq!(pkexec_boot(&s(&["0005", "bogus"]), true, true), None);
         assert_eq!(pkexec_boot(&s(&["0005", "bootnext"]), false, true), None);
         assert_eq!(pkexec_boot(&s(&["0005", "bootnext"]), true, false), None);
+    }
+
+    #[test]
+    fn launch_mode_dispatch() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            classify_launch(&s(&[]), false, false),
+            LaunchMode::Gui {
+                tool: None,
+                pick_first: false
+            }
+        );
+        assert_eq!(
+            classify_launch(&s(&["--pick"]), false, false),
+            LaunchMode::Gui {
+                tool: None,
+                pick_first: true
+            }
+        );
+        assert_eq!(
+            classify_launch(&s(&["kdialog"]), false, false),
+            LaunchMode::Gui {
+                tool: Some("kdialog"),
+                pick_first: false
+            }
+        );
+        assert_eq!(
+            classify_launch(&s(&["zenity", "--pick"]), false, false),
+            LaunchMode::Gui {
+                tool: Some("zenity"),
+                pick_first: true
+            }
+        );
+        assert_eq!(
+            classify_launch(&s(&["--pick", "yad"]), false, false),
+            LaunchMode::Gui {
+                tool: Some("yad"),
+                pick_first: true
+            }
+        );
+        assert_eq!(classify_launch(&s(&["list"]), false, false), LaunchMode::Cli);
+        assert_eq!(
+            classify_launch(&s(&["reboot", "1", "--dry-run"]), false, false),
+            LaunchMode::Cli
+        );
+        assert_eq!(classify_launch(&s(&["--help"]), false, false), LaunchMode::Cli);
+        assert_eq!(
+            classify_launch(&s(&["0005", "bootnext"]), true, true),
+            LaunchMode::Pkexec {
+                boot_id: Some("0005".to_string()),
+                mode: "bootnext".to_string()
+            }
+        );
     }
 }

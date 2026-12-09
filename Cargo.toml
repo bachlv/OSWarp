@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/oswarp-core",
+    "crates/oswarp-cli",
     "crates/oswarp",
 ]
 resolver = "2"
