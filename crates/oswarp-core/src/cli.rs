@@ -232,7 +232,7 @@ pub fn help_text(prog: &str) -> String {
             version = version
         )
     } else {
-        format!(
+        let mut out = format!(
             concat!(
                 "OSWarp CLI {version} - Reboot between installed operating systems\n",
                 "\n",
@@ -252,13 +252,18 @@ pub fn help_text(prog: &str) -> String {
                 "  --dry-run         Show what would happen without modifying firmware or rebooting\n",
                 "  -h, --help        Show this help message\n",
                 "  -V, --version     Show version\n",
-                "\n",
-                "GUI:\n",
-                "  Run OSWarp.exe for the desktop dialog, or OSWarp.exe --pick to open the entry picker.\n",
             ),
             version = version,
             prog = prog
-        )
+        );
+        if cfg!(target_os = "windows") {
+            out.push_str(concat!(
+                "\n",
+                "GUI:\n",
+                "  Run OSWarp.exe for the desktop dialog, or OSWarp.exe --pick to open the entry picker.\n",
+            ));
+        }
+        out
     }
 }
 
@@ -309,7 +314,8 @@ pub fn resolve_selector<'a>(
 }
 
 fn strip_boot_prefix(text: &str) -> Option<&str> {
-    if text.len() > 4 && text[..4].eq_ignore_ascii_case("boot") {
+    let prefix = text.get(..4)?;
+    if prefix.eq_ignore_ascii_case("boot") && text.len() > 4 {
         Some(&text[4..])
     } else {
         None
@@ -606,7 +612,9 @@ where
     match backend.commit_entry(catalog, entry, mode) {
         Ok(()) => EXIT_OK,
         Err(err) => {
-            let _ = writeln!(io.stderr, "{err}");
+            if !err.is_empty() {
+                let _ = writeln!(io.stderr, "{err}");
+            }
             EXIT_ERROR
         }
     }
@@ -640,7 +648,9 @@ where
     match backend.commit_firmware_setup() {
         Ok(()) => EXIT_OK,
         Err(err) => {
-            let _ = writeln!(io.stderr, "{err}");
+            if !err.is_empty() {
+                let _ = writeln!(io.stderr, "{err}");
+            }
             EXIT_ERROR
         }
     }
@@ -729,7 +739,7 @@ impl CliBackend for NativeBackend {
             entries: catalog.entries.clone(),
             order: catalog.order.clone(),
         };
-        state.commit(entry)
+        state.commit_without_saving(entry)
     }
 
     fn commit_firmware_setup(&self) -> Result<(), String> {
@@ -763,11 +773,13 @@ impl CliBackend for NativeBackend {
         entry: &FirmwareEntry,
         mode: BootMode,
     ) -> Result<(), String> {
-        crate::linux::as_root(Some(&entry.id), mode.as_str())
+        let tty = io::stdin().is_terminal();
+        crate::linux::commit_as_root(Some(&entry.id), mode.as_str(), tty)
     }
 
     fn commit_firmware_setup(&self) -> Result<(), String> {
-        crate::linux::as_root(None, crate::linux::FIRMWARE_SETUP)
+        let tty = io::stdin().is_terminal();
+        crate::linux::commit_as_root(None, crate::linux::FIRMWARE_SETUP, tty)
     }
 }
 
@@ -990,6 +1002,9 @@ mod tests {
         assert!(resolve_selector(&linux.entries, "0").is_err());
         assert!(resolve_selector(&linux.entries, "4").is_err());
         assert!(resolve_selector(&linux.entries, "Ubuntu").is_err());
+        assert!(resolve_selector(&linux.entries, "日本語").is_err());
+        assert!(resolve_selector(&linux.entries, "ééé").is_err());
+        assert!(resolve_selector(&linux.entries, "Boot日本語").is_err());
 
         let win = MockBackend::sample_windows().catalog.unwrap();
         assert_eq!(
@@ -1125,5 +1140,9 @@ mod tests {
         assert!(help_text("oswarp").contains("\n  oswarp list [--json]"));
         assert!(help_text("oswarp-cli").contains("\n  oswarp-cli list [--json]"));
         assert!(help_text("oswarp-cli").contains("\n  --dry-run"));
+        assert_eq!(
+            help_text("oswarp-cli").contains("OSWarp.exe"),
+            cfg!(target_os = "windows")
+        );
     }
 }

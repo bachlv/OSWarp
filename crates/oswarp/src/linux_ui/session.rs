@@ -6,7 +6,7 @@ use oswarp_core::config::{
     default_config_path, load_config, resolve_target, save_config, IdFormat, BOOT_NEXT, BOOT_ORDER,
 };
 use oswarp_core::linux::{
-    as_root, commit, is_root, package_tips, read_firmware, which, FIRMWARE_SETUP,
+    as_root, commit, is_root, package_tips, pkexec_boot, read_firmware, which, FIRMWARE_SETUP,
 };
 use oswarp_core::model::{BootMode, FirmwareCatalog, FirmwareEntry};
 
@@ -79,23 +79,6 @@ fn classify_launch<'a>(args: &'a [String], root: bool, has_pkexec_uid: bool) -> 
         }
         _ => LaunchMode::Cli,
     }
-}
-
-fn pkexec_boot(
-    args: &[String],
-    root: bool,
-    has_pkexec_uid: bool,
-) -> Option<(Option<String>, String)> {
-    if !root || !has_pkexec_uid {
-        return None;
-    }
-    if args.len() == 1 && args[0] == FIRMWARE_SETUP {
-        return Some((None, args[0].clone()));
-    }
-    if args.len() == 2 && (args[1] == BOOT_ORDER || args[1] == BOOT_NEXT) {
-        return Some((Some(args[0].clone()), args[1].clone()));
-    }
-    None
 }
 
 fn run_gui(name: Option<&str>, pick_first: bool) -> i32 {

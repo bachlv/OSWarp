@@ -35,19 +35,29 @@ impl BootState {
     }
 
     pub fn commit(&self, entry: &FirmwareEntry) -> Result<(), String> {
+        self.commit_with_save(entry, true)
+    }
+
+    pub fn commit_without_saving(&self, entry: &FirmwareEntry) -> Result<(), String> {
+        self.commit_with_save(entry, false)
+    }
+
+    fn commit_with_save(&self, entry: &FirmwareEntry, persist: bool) -> Result<(), String> {
         let mode = self
             .mode
             .ok_or_else(|| "The boot setting is not valid.".to_string())?;
         if mode == BootMode::BootOrder && (self.order.is_empty() || !self.order_complete) {
             return Err("Could not read the full boot order. Nothing was changed.".to_string());
         }
-        // A settings write must not block the firmware change.
-        let _ = save_config(
-            &default_config_path(),
-            mode,
-            &entry.id,
-            IdFormat::WindowsGuid,
-        );
+        if persist {
+            // A settings write must not block the firmware change.
+            let _ = save_config(
+                &default_config_path(),
+                mode,
+                &entry.id,
+                IdFormat::WindowsGuid,
+            );
+        }
 
         match mode {
             BootMode::BootNext => self.commit_next(entry),

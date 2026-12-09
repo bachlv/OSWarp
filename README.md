@@ -52,7 +52,7 @@ Download `OSWarp.exe` (GUI) and optionally `oswarp-cli.exe` (terminal CLI) from 
 
 ## CLI
 
-On Linux, the single `oswarp` binary provides both GUI and CLI. On Windows, use the companion console binary `oswarp-cli.exe` from an elevated terminal (or pass `--pick` to `OSWarp.exe` to jump straight to the GUI entry picker).
+On Linux, the single `oswarp` binary provides both GUI and CLI (in headless or SSH terminals, `pkexec` prompts in the terminal or you can run `sudo oswarp ...`). On Windows, use the companion console binary `oswarp-cli.exe` from an elevated terminal (or pass `--pick` to `OSWarp.exe` to jump straight to the GUI entry picker).
 
 ```sh
 # List firmware boot entries (numbered, with container disk and boot ID)
