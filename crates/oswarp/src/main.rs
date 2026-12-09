@@ -1,7 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-mod linux_dialogs;
-#[cfg(not(target_os = "windows"))]
 mod linux_ui;
 #[cfg(target_os = "windows")]
 mod windows_ui;

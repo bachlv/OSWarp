@@ -9,7 +9,7 @@ use oswarp_core::linux::{
 };
 use oswarp_core::model::{BootMode, FirmwareCatalog, FirmwareEntry};
 
-use crate::linux_dialogs::{
+use super::dialogs::{
     ask_confirm, confirm_argv, confirm_text, icon_path, interpret_confirm, preferred_dialog,
     row_label, run_dialog, show_alert, show_list, ConfirmOutcome,
 };
