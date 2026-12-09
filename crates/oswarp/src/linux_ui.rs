@@ -40,7 +40,11 @@ fn requested_dialog(args: &[String]) -> Option<&str> {
     None
 }
 
-fn pkexec_boot(args: &[String], root: bool, has_pkexec_uid: bool) -> Option<(Option<String>, String)> {
+fn pkexec_boot(
+    args: &[String],
+    root: bool,
+    has_pkexec_uid: bool,
+) -> Option<(Option<String>, String)> {
     if !root || !has_pkexec_uid {
         return None;
     }
@@ -82,7 +86,9 @@ fn run_gui(name: Option<&str>) -> i32 {
 }
 
 fn has_display() -> bool {
-    env::var_os("DISPLAY").map(|v| !v.is_empty()).unwrap_or(false)
+    env::var_os("DISPLAY")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
         || env::var_os("WAYLAND_DISPLAY")
             .map(|v| !v.is_empty())
             .unwrap_or(false)
@@ -110,11 +116,15 @@ fn session(tool: &str) -> i32 {
             let Some(chosen) = ask_boot(tool, None) else {
                 return 0;
             };
-            if let Err(err) = save_config(&cfg_path, chosen, &settings.saved_id, IdFormat::LinuxHex4)
+            if let Err(err) =
+                save_config(&cfg_path, chosen, &settings.saved_id, IdFormat::LinuxHex4)
             {
                 show_alert(
                     tool,
-                    &format!("The settings file could not be written.\n{}\n{err}", cfg_path.display()),
+                    &format!(
+                        "The settings file could not be written.\n{}\n{err}",
+                        cfg_path.display()
+                    ),
                     true,
                 );
                 return 1;
@@ -206,9 +216,20 @@ fn config_menu(tool: &str) -> Option<String> {
     let rows = vec![
         (CONFIG_BOOT.to_string(), "Boot method\u{2026}".to_string()),
         (CONFIG_ENTRIES.to_string(), "Boot entry\u{2026}".to_string()),
-        (CONFIG_FIRMWARE.to_string(), "Firmware setup\u{2026}".to_string()),
+        (
+            CONFIG_FIRMWARE.to_string(),
+            "Firmware setup\u{2026}".to_string(),
+        ),
     ];
-    show_list(tool, "What do you want to change?", &rows, "Cancel", 560, 360, "")
+    show_list(
+        tool,
+        "What do you want to change?",
+        &rows,
+        "Cancel",
+        560,
+        360,
+        "",
+    )
 }
 
 fn ask_boot(tool: &str, current: Option<BootMode>) -> Option<BootMode> {
@@ -238,7 +259,10 @@ fn change_boot(tool: &str, boot: BootMode) -> BootMode {
     if let Err(err) = save_config(&cfg_path, chosen, &saved_id, IdFormat::LinuxHex4) {
         show_alert(
             tool,
-            &format!("The settings file could not be written.\n{}\n{err}", cfg_path.display()),
+            &format!(
+                "The settings file could not be written.\n{}\n{err}",
+                cfg_path.display()
+            ),
             true,
         );
         return boot;
@@ -246,7 +270,12 @@ fn change_boot(tool: &str, boot: BootMode) -> BootMode {
     chosen
 }
 
-fn confirm_reboot(tool: &str, target: &FirmwareEntry, error: &str, boot: BootMode) -> ConfirmOutcome {
+fn confirm_reboot(
+    tool: &str,
+    target: &FirmwareEntry,
+    error: &str,
+    boot: BootMode,
+) -> ConfirmOutcome {
     let text = confirm_text(target, error, boot);
     let icon = icon_path();
     let argv = confirm_argv(tool, &text, icon.as_deref());
@@ -290,7 +319,10 @@ fn remember_entry(tool: &str, boot: BootMode, boot_id: &str) -> bool {
     if let Err(err) = save_config(&cfg_path, boot, boot_id, IdFormat::LinuxHex4) {
         show_alert(
             tool,
-            &format!("The settings file could not be written.\n{}\n{err}", cfg_path.display()),
+            &format!(
+                "The settings file could not be written.\n{}\n{err}",
+                cfg_path.display()
+            ),
             true,
         );
         return false;
@@ -317,7 +349,10 @@ mod tests {
             pkexec_boot(&s(&["firmwaresetup"]), true, true),
             Some((None, "firmwaresetup".to_string()))
         );
-        assert_eq!(pkexec_boot(&s(&["0005", "firmwaresetup"]), true, true), None);
+        assert_eq!(
+            pkexec_boot(&s(&["0005", "firmwaresetup"]), true, true),
+            None
+        );
         assert_eq!(pkexec_boot(&s(&["0005", "bogus"]), true, true), None);
         assert_eq!(pkexec_boot(&s(&["0005", "bootnext"]), false, true), None);
         assert_eq!(pkexec_boot(&s(&["0005", "bootnext"]), true, false), None);

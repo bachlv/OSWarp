@@ -1,7 +1,9 @@
 mod list_dialog;
 mod prompt;
 
-use oswarp_core::config::{default_config_path, load_config, resolve_target, save_config, IdFormat};
+use oswarp_core::config::{
+    default_config_path, load_config, resolve_target, save_config, IdFormat,
+};
 use oswarp_core::model::{
     format_command_link, format_entry_label, format_reboot_content, BootMode, FirmwareEntry,
 };
@@ -95,8 +97,7 @@ pub fn run() {
         if choice != BTN_REBOOT {
             return;
         }
-        if boot.mode == Some(BootMode::BootOrder)
-            && (boot.order.is_empty() || !boot.order_complete)
+        if boot.mode == Some(BootMode::BootOrder) && (boot.order.is_empty() || !boot.order_complete)
         {
             alert("Could not read the full boot order. Nothing was changed.");
             continue;

@@ -372,7 +372,10 @@ mod tests {
             extract_partuuid("HD(10,MBR,0xabc,0x800,0x32000)"),
             "00000abc-0a"
         );
-        assert_eq!(extract_partuuid("PciRoot(0x0)/Pci(0x13,0x0)/Sata(1,0,0)"), "");
+        assert_eq!(
+            extract_partuuid("PciRoot(0x0)/Pci(0x13,0x0)/Sata(1,0,0)"),
+            ""
+        );
     }
 
     #[test]
@@ -387,8 +390,11 @@ mod tests {
                 String::new()
             }
         });
-        let by_id: HashMap<&str, &FirmwareEntry> =
-            enriched.entries.iter().map(|e| (e.id.as_str(), e)).collect();
+        let by_id: HashMap<&str, &FirmwareEntry> = enriched
+            .entries
+            .iter()
+            .map(|e| (e.id.as_str(), e))
+            .collect();
         assert_eq!(by_id["0004"].disk, "nvme0n1: VMware Virtual NVMe Disk");
         assert_eq!(by_id["0005"].disk, "nvme0n1: VMware Virtual NVMe Disk");
         assert_eq!(by_id["0002"].disk, "");
@@ -410,7 +416,11 @@ mod tests {
         let dev_dir = root.join("dev");
         let part_dev = dev_dir.join("nvme0n1p1");
         let by_partuuid = dev_dir.join("disk").join("by-partuuid");
-        let sys_disk = root.join("sys").join("devices").join("nvme0").join("nvme0n1");
+        let sys_disk = root
+            .join("sys")
+            .join("devices")
+            .join("nvme0")
+            .join("nvme0n1");
         let sys_part = sys_disk.join("nvme0n1p1");
         let sys_class = root.join("sys").join("class").join("block");
         let sys_block = root.join("sys").join("block");

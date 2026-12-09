@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowLongPtrW, IsDialogMessageW, LoadCursorW, MoveWindow,
     PostQuitMessage, RegisterClassExW, SendMessageW, SetWindowLongPtrW, ShowWindow,
     SystemParametersInfoW, TranslateMessage, BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    GWLP_USERDATA, HMENU, IDCANCEL, IDOK, IDC_ARROW, LBN_DBLCLK, LBN_SELCHANGE,
+    GWLP_USERDATA, HMENU, IDCANCEL, IDC_ARROW, IDOK, LBN_DBLCLK, LBN_SELCHANGE,
     LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL, MINMAXINFO, MSG,
     NONCLIENTMETRICSW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SW_SHOW,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
@@ -303,14 +303,12 @@ unsafe extern "system" fn list_wnd_proc(
                 let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
                 if id == LISTBOX_ID as i32 {
                     if code == LBN_SELCHANGE {
-                        let sel =
-                            SendMessageW(state.list_hwnd, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0
-                                as i32;
+                        let sel = SendMessageW(state.list_hwnd, LB_GETCURSEL, WPARAM(0), LPARAM(0))
+                            .0 as i32;
                         let _ = EnableWindow(state.ok_hwnd, sel >= 0);
                     } else if code == LBN_DBLCLK {
-                        let sel =
-                            SendMessageW(state.list_hwnd, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0
-                                as i32;
+                        let sel = SendMessageW(state.list_hwnd, LB_GETCURSEL, WPARAM(0), LPARAM(0))
+                            .0 as i32;
                         if sel >= 0 {
                             state.choice = sel;
                             let _ = DestroyWindow(hwnd);

@@ -378,7 +378,16 @@ pub fn show_list(
     current: &str,
 ) -> Option<String> {
     let icon = icon_path();
-    let argv = list_argv(tool, intro, rows, cancel, width, height, current, icon.as_deref());
+    let argv = list_argv(
+        tool,
+        intro,
+        rows,
+        cancel,
+        width,
+        height,
+        current,
+        icon.as_deref(),
+    );
     let (code, stdout, stderr) = run_dialog(&argv);
     if code == 127 {
         let msg = if stderr.is_empty() {
@@ -501,7 +510,10 @@ mod tests {
         assert_eq!(interpret_confirm("yad", 2, ""), ConfirmOutcome::Config);
         assert_eq!(interpret_confirm("yad", 1, ""), ConfirmOutcome::Cancel);
 
-        assert_eq!(interpret_confirm("zenity", 1, "Config\n"), ConfirmOutcome::Config);
+        assert_eq!(
+            interpret_confirm("zenity", 1, "Config\n"),
+            ConfirmOutcome::Config
+        );
         assert_eq!(interpret_confirm("zenity", 0, ""), ConfirmOutcome::Reboot);
         assert_eq!(interpret_confirm("zenity", 1, ""), ConfirmOutcome::Cancel);
     }
@@ -540,7 +552,10 @@ mod tests {
             active: false,
             ..Default::default()
         };
-        assert_eq!(row_label(&inactive, &cat), "EFI Network · Boot0002 · Inactive");
+        assert_eq!(
+            row_label(&inactive, &cat),
+            "EFI Network · Boot0002 · Inactive"
+        );
         assert_eq!(
             confirm_text(&inactive, "", BootMode::BootOrder),
             "Reboot to EFI Network?\n\nThis will change the default boot order."

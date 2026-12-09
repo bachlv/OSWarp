@@ -179,10 +179,7 @@ pub fn resolve_target<'a>(
     target_hint: &str,
 ) -> Option<&'a FirmwareEntry> {
     if !saved_id.is_empty() {
-        if let Some(found) = entries
-            .iter()
-            .find(|e| e.id.eq_ignore_ascii_case(saved_id))
-        {
+        if let Some(found) = entries.iter().find(|e| e.id.eq_ignore_ascii_case(saved_id)) {
             return Some(found);
         }
     }
@@ -225,7 +222,10 @@ mod tests {
     fn windows_config_roundtrip_and_corrupt() {
         let dir = temp_dir("win-cfg");
         let missing = dir.join("nope.txt");
-        assert_eq!(load_config(&missing, IdFormat::WindowsGuid), Config::default());
+        assert_eq!(
+            load_config(&missing, IdFormat::WindowsGuid),
+            Config::default()
+        );
 
         let saved = dir.join("nested").join("config.txt");
         save_config(&saved, BootMode::BootNext, G1, IdFormat::WindowsGuid).unwrap();
@@ -238,7 +238,13 @@ mod tests {
         save_config(&no_id, BootMode::BootOrder, "", IdFormat::WindowsGuid).unwrap();
         assert_eq!(fs::read_to_string(&no_id).unwrap(), "boot=bootorder\r\n");
 
-        assert!(save_config(&dir.join("bad.txt"), BootMode::BootNext, "junk", IdFormat::WindowsGuid).is_err());
+        assert!(save_config(
+            &dir.join("bad.txt"),
+            BootMode::BootNext,
+            "junk",
+            IdFormat::WindowsGuid
+        )
+        .is_err());
 
         for (i, corrupt) in [
             "boot=bogus\r\n",
@@ -282,7 +288,10 @@ mod tests {
 
         let invalid_utf8 = dir.join("invalid-utf8");
         fs::write(&invalid_utf8, b"boot=bootnext\nid=00\xff\n").unwrap();
-        assert_eq!(load_config(&invalid_utf8, IdFormat::LinuxHex4), Config::default());
+        assert_eq!(
+            load_config(&invalid_utf8, IdFormat::LinuxHex4),
+            Config::default()
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -294,9 +303,18 @@ mod tests {
             make_entry("0005", "Linux"),
             make_entry("0002", ""),
         ];
-        assert_eq!(resolve_target(&entries, "0005", "Windows").unwrap().id, "0005");
-        assert_eq!(resolve_target(&entries, "0004", "Linux").unwrap().id, "0004");
-        assert_eq!(resolve_target(&entries, "9999", "Linux").unwrap().id, "0005");
+        assert_eq!(
+            resolve_target(&entries, "0005", "Windows").unwrap().id,
+            "0005"
+        );
+        assert_eq!(
+            resolve_target(&entries, "0004", "Linux").unwrap().id,
+            "0004"
+        );
+        assert_eq!(
+            resolve_target(&entries, "9999", "Linux").unwrap().id,
+            "0005"
+        );
         assert_eq!(resolve_target(&entries, "", "Windows").unwrap().id, "0004");
         assert!(resolve_target(&entries, "9999", "macOS").is_none());
 

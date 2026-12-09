@@ -21,8 +21,8 @@ impl BootState {
         self.has_one_shot = false;
         self.order_complete = true;
 
-        let catalog: FirmwareCatalog = bcd::catalog()
-            .map_err(|e| format!("Could not read firmware boot entries.\n{e}"))?;
+        let catalog: FirmwareCatalog =
+            bcd::catalog().map_err(|e| format!("Could not read firmware boot entries.\n{e}"))?;
         self.entries = catalog.entries;
         self.order = catalog.order;
         self.has_one_shot = catalog.has_one_shot;
@@ -42,7 +42,12 @@ impl BootState {
             return Err("Could not read the full boot order. Nothing was changed.".to_string());
         }
         // A settings write must not block the firmware change.
-        let _ = save_config(&default_config_path(), mode, &entry.id, IdFormat::WindowsGuid);
+        let _ = save_config(
+            &default_config_path(),
+            mode,
+            &entry.id,
+            IdFormat::WindowsGuid,
+        );
 
         match mode {
             BootMode::BootNext => self.commit_next(entry),
@@ -65,9 +70,8 @@ impl BootState {
             })?;
         }
 
-        actions::reboot().map_err(|e| {
-            format!("The boot order was changed, but the reboot did not happen.\n{e}")
-        })
+        actions::reboot()
+            .map_err(|e| format!("The boot order was changed, but the reboot did not happen.\n{e}"))
     }
 
     fn commit_next(&self, entry: &FirmwareEntry) -> Result<(), String> {
@@ -76,8 +80,7 @@ impl BootState {
         }
         actions::run_bcdedit(&["/set", "{fwbootmgr}", "bootsequence", &entry.id])
             .map_err(|e| format!("Did not reboot.\n{e}"))?;
-        actions::reboot().map_err(|e| {
-            format!("The next boot was changed, but the reboot did not happen.\n{e}")
-        })
+        actions::reboot()
+            .map_err(|e| format!("The next boot was changed, but the reboot did not happen.\n{e}"))
     }
 }

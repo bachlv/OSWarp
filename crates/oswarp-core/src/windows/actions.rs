@@ -143,12 +143,14 @@ pub fn request_firmware_setup() -> Result<(), String> {
 pub fn enable_privilege(name: PCWSTR) -> Result<(), String> {
     unsafe {
         let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token).map_err(|_| {
-            format!(
-                "Could not open the process token. Error {}.",
-                GetLastError().0
-            )
-        })?;
+        OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token).map_err(
+            |_| {
+                format!(
+                    "Could not open the process token. Error {}.",
+                    GetLastError().0
+                )
+            },
+        )?;
 
         let result = (|| -> Result<(), String> {
             let mut luid = LUID::default();

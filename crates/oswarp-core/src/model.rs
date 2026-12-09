@@ -128,7 +128,9 @@ where
     next.push(selected.to_string());
     for raw in order {
         if !validate(raw) {
-            return Err("The boot order contains an unrecognized entry. Nothing was changed.".to_string());
+            return Err(
+                "The boot order contains an unrecognized entry. Nothing was changed.".to_string(),
+            );
         }
         if !next.iter().any(|have| have.eq_ignore_ascii_case(raw)) {
             next.push(raw.clone());
@@ -471,7 +473,10 @@ mod tests {
         assert_eq!(check_linux_boot_id("00ab").unwrap(), "00AB");
         assert_eq!(check_linux_boot_id("ffff").unwrap(), "FFFF");
         for bad in ["", "000", "00005", "GGGG", "0 05", "-001"] {
-            assert!(check_linux_boot_id(bad).is_err(), "expected error for {bad}");
+            assert!(
+                check_linux_boot_id(bad).is_err(),
+                "expected error for {bad}"
+            );
         }
     }
 
@@ -493,7 +498,9 @@ mod tests {
         );
         assert!(boot_order_with(&order, "not-an-id", valid_windows_id).is_err());
         assert!(boot_order_with(&[], G1, valid_windows_id).is_err());
-        assert!(boot_order_with(&[G1.to_string(), "junk".to_string()], G1, valid_windows_id).is_err());
+        assert!(
+            boot_order_with(&[G1.to_string(), "junk".to_string()], G1, valid_windows_id).is_err()
+        );
     }
 
     #[test]
@@ -529,15 +536,24 @@ mod tests {
         ] {
             assert_eq!(classify(unk), "", "failed for {unk}");
         }
-        assert_eq!(hint("My Linux", "\\EFI\\Microsoft\\Boot\\bootmgfw.efi"), "Windows");
+        assert_eq!(
+            hint("My Linux", "\\EFI\\Microsoft\\Boot\\bootmgfw.efi"),
+            "Windows"
+        );
         assert_eq!(hint("shimx64.efi rescue", ""), "Linux");
         assert_eq!(hint("EFI Network", "PciRoot(0x0)/Sata(1,0,0)"), "");
     }
 
     #[test]
     fn disk_formatting_and_command_links() {
-        assert_eq!(format_disk(0, "Samsung SSD 980 PRO 1TB"), "Disk 0: Samsung SSD 980 PRO 1TB");
-        assert_eq!(format_disk(1, "  WD   Black\tSN850X  "), "Disk 1: WD Black SN850X");
+        assert_eq!(
+            format_disk(0, "Samsung SSD 980 PRO 1TB"),
+            "Disk 0: Samsung SSD 980 PRO 1TB"
+        );
+        assert_eq!(
+            format_disk(1, "  WD   Black\tSN850X  "),
+            "Disk 1: WD Black SN850X"
+        );
         assert_eq!(format_disk(2, ""), "Disk 2");
         assert_eq!(format_disk(0, "   "), "Disk 0");
         assert_eq!(format_disk(-1, "NVMe Drive"), "NVMe Drive");
@@ -566,7 +582,10 @@ mod tests {
             title: "EFI Network".to_string(),
             ..Default::default()
         };
-        assert_eq!(format_command_link(&without_disk, G1), format!("EFI Network\n{G2}"));
+        assert_eq!(
+            format_command_link(&without_disk, G1),
+            format!("EFI Network\n{G2}")
+        );
         assert_eq!(
             format_reboot_content(&without_disk, "This will change the default boot order."),
             "This will change the default boot order."
@@ -587,9 +606,19 @@ mod tests {
     #[test]
     fn disk_index_resolution() {
         let mut index = DiskIndex::new();
-        index.add_disk(0, "Samsung SSD 980 PRO 1TB", Some("{11111111-2222-3333-4444-555555555555}"), 0);
+        index.add_disk(
+            0,
+            "Samsung SSD 980 PRO 1TB",
+            Some("{11111111-2222-3333-4444-555555555555}"),
+            0,
+        );
         index.add_partition(0, "{9ab9531a-2517-4999-9153-97b4a9634314}");
-        index.add_disk(1, "", Some("{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}"), 0x12345678);
+        index.add_disk(
+            1,
+            "",
+            Some("{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}"),
+            0x12345678,
+        );
         index.add_disk(0, "Generic Disk", None, 0);
         index.add_disk(1, "WD Black SN850X", None, 0);
         index.add_disk(2, "", None, 0x00ABCDEF);
@@ -599,16 +628,27 @@ mod tests {
             "Disk 0: Samsung SSD 980 PRO 1TB"
         );
         assert_eq!(
-            index.resolve_qualified(1, "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}", "{00000000-0000-0000-0000-000000000000}"),
+            index.resolve_qualified(
+                1,
+                "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}",
+                "{00000000-0000-0000-0000-000000000000}"
+            ),
             "Disk 1: WD Black SN850X"
         );
         assert_eq!(
             index.resolve_qualified(0, "305419896", "1048576"),
             "Disk 1: WD Black SN850X"
         );
-        assert_eq!(index.resolve_qualified(0, "0x00abcdef", "1048576"), "Disk 2");
         assert_eq!(
-            index.resolve_qualified(1, "{ffffffff-ffff-ffff-ffff-ffffffffffff}", "{ffffffff-ffff-ffff-ffff-ffffffffffff}"),
+            index.resolve_qualified(0, "0x00abcdef", "1048576"),
+            "Disk 2"
+        );
+        assert_eq!(
+            index.resolve_qualified(
+                1,
+                "{ffffffff-ffff-ffff-ffff-ffffffffffff}",
+                "{ffffffff-ffff-ffff-ffff-ffffffffffff}"
+            ),
             ""
         );
         assert_eq!(index.format_number(3), "Disk 3");
@@ -631,7 +671,10 @@ mod tests {
         );
         assert_eq!(to_win32_device_path(""), "");
 
-        assert_eq!(parse_harddisk_number("\\Device\\Harddisk0\\Partition1"), Some(0));
+        assert_eq!(
+            parse_harddisk_number("\\Device\\Harddisk0\\Partition1"),
+            Some(0)
+        );
         assert_eq!(parse_harddisk_number("\\Device\\Harddisk12"), Some(12));
         assert_eq!(parse_harddisk_number("\\Device\\HarddiskVolume1"), None);
     }

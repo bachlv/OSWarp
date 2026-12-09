@@ -123,8 +123,8 @@ pub fn reboot_firmware_setup() -> Result<(), String> {
 }
 
 fn require_entry(boot_id: &str) -> Result<(FirmwareEntry, FirmwareCatalog), String> {
-    let normalized = check_linux_boot_id(boot_id)
-        .map_err(|_| "The boot entry id is not valid.".to_string())?;
+    let normalized =
+        check_linux_boot_id(boot_id).map_err(|_| "The boot entry id is not valid.".to_string())?;
     let catalog = read_firmware()?;
     let matched = catalog
         .entries

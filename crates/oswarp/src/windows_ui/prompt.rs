@@ -49,7 +49,12 @@ pub fn to_wide(s: &str) -> Vec<u16> {
 pub fn alert(text: &str) {
     let text_w = to_wide(text);
     unsafe {
-        MessageBoxW(HWND::default(), PCWSTR(text_w.as_ptr()), w!("OSWarp"), MB_OK);
+        MessageBoxW(
+            HWND::default(),
+            PCWSTR(text_w.as_ptr()),
+            w!("OSWarp"),
+            MB_OK,
+        );
     }
 }
 
