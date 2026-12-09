@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  windows-x64:
+    name: Windows x64 Build and Test
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit and live UEFI/BCD integration tests
+        run: cargo test --workspace -- --nocapture
+
+      - name: Build Windows x64 release binary
+        run: cargo build --release --package oswarp
+
+      - name: Stage and verify Windows x64 single-file OSWarp.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $builtExe = Join-Path $PWD 'target\release\oswarp.exe'
+          if (-not (Test-Path $builtExe)) {
+            throw "Expected x64 binary not found at $builtExe"
+          }
+
+          $stageDir = Join-Path $PWD 'dist\windows-x64'
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          $stagedExe = Join-Path $stageDir 'OSWarp.exe'
+          Copy-Item -Path $builtExe -Destination $stagedExe -Force
+
+          # Verify PE header is x64 (IMAGE_FILE_MACHINE_AMD64 = 0x8664).
+          $bytes = [System.IO.File]::ReadAllBytes($stagedExe)
+          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+          if ($machine -ne 0x8664) {
+            throw ("Expected PE machine 0x8664 (x64), got 0x{0:X4}" -f $machine)
+          }
+
+          Get-ChildItem -Path $stageDir
+
+      - name: Upload OSWarp.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OSWarp-windows-x64
+          path: dist/windows-x64/OSWarp.exe
+          if-no-files-found: error
+
+  linux-x64:
+    name: Linux x64 Build and Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test --workspace -- --nocapture
+
+      - name: Build Linux x64 release binary
+        run: cargo build --release --package oswarp
+
+      - name: Package Linux x64 release archive
+        run: |
+          set -euo pipefail
+          stage="dist/linux-x64/OSWarp"
+          mkdir -p "$stage"
+          cp target/release/oswarp "$stage/oswarp"
+          cp linux/install.sh "$stage/install.sh"
+          cp linux/oswarp.desktop "$stage/oswarp.desktop"
+          cp linux/com.oswarp.policy "$stage/com.oswarp.policy"
+          cp assets/Icon.png "$stage/Icon.png"
+          chmod 755 "$stage/oswarp" "$stage/install.sh"
+          tar -czf dist/OSWarp-linux-x64.tar.gz -C dist/linux-x64 OSWarp
+          ls -lh dist/OSWarp-linux-x64.tar.gz
+
+      - name: Upload Linux x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OSWarp-linux-x64
+          path: dist/OSWarp-linux-x64.tar.gz
+          if-no-files-found: error
