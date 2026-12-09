@@ -1,6 +1,5 @@
 use std::ffi::c_void;
 use std::mem;
-use std::ptr;
 use std::sync::OnceLock;
 
 use oswarp_core::config::{default_config_path, load_config, resolve_target, save_config, IdFormat};
@@ -12,8 +11,8 @@ use oswarp_core::windows::{actions, BootState};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateFontIndirectW, DeleteObject, GetDC, GetDeviceCaps, ReleaseDC, COLOR_BTNFACE, HBRUSH,
-    HFONT, HGDIOBJ, LOGPIXELSX,
+    CreateFontIndirectW, DeleteObject, GetDC, GetDeviceCaps, ReleaseDC, UpdateWindow,
+    COLOR_BTNFACE, HBRUSH, HFONT, HGDIOBJ, LOGPIXELSX,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
@@ -22,18 +21,19 @@ use windows::Win32::UI::Controls::{
     TASKDIALOG_FLAGS, TDCBF_CANCEL_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_SIZE_TO_CONTENT,
     TDF_USE_COMMAND_LINKS, TDF_USE_HICON_MAIN,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnableWindow, GetClientRect,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, IsDialogMessageW, LoadCursorW, LoadIconW,
-    MessageBoxW, MoveWindow, PostQuitMessage, RegisterClassExW, SendMessageW, SetFocus,
-    SetWindowLongPtrW, ShowWindow, SystemParametersInfoW, TranslateMessage, UpdateWindow,
-    BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, GWLP_USERDATA, HICON, HMENU, IDCANCEL, IDOK,
-    IDC_ARROW, LBN_DBLCLK, LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_ADDSTRING,
-    LB_GETCURSEL, MB_OK, MINMAXINFO, MSG, NONCLIENTMETRICSW, SM_CXSCREEN, SM_CYSCREEN,
-    SPI_GETNONCLIENTMETRICS, SW_SHOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_GETMINMAXINFO, WM_SETFONT, WM_SIZE,
-    WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_SYSMENU,
-    WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE, WS_VSCROLL,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
+    GetSystemMetrics, GetWindowLongPtrW, IsDialogMessageW, LoadCursorW, LoadIconW, MessageBoxW,
+    MoveWindow, PostQuitMessage, RegisterClassExW, SendMessageW, SetWindowLongPtrW, ShowWindow,
+    SystemParametersInfoW, TranslateMessage, BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
+    GWLP_USERDATA, HICON, HMENU, IDCANCEL, IDOK, IDC_ARROW, LBN_DBLCLK, LBN_SELCHANGE,
+    LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LB_ADDSTRING, LB_GETCURSEL, MB_OK, MINMAXINFO, MSG,
+    NONCLIENTMETRICSW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SW_SHOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+    WM_DESTROY, WM_GETMINMAXINFO, WM_SETFONT, WM_SIZE, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
+    WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 const METHOD_LABEL: &str = "Boot method\u{2026}";
@@ -349,10 +349,14 @@ fn ask_task_dialog(
         .collect();
 
     let app_icon = load_app_icon();
-    let mut config = TASKDIALOGCONFIG {
+    let mut flags = TDF_ALLOW_DIALOG_CANCELLATION | extra_flags;
+    if app_icon.is_some() {
+        flags |= TDF_USE_HICON_MAIN;
+    }
+    let config = TASKDIALOGCONFIG {
         cbSize: mem::size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: HWND::default(),
-        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | extra_flags,
+        dwFlags: flags,
         dwCommonButtons: common_buttons,
         pszWindowTitle: w!("OSWarp"),
         pszMainInstruction: PCWSTR(instruction_w.as_ptr()),
@@ -363,12 +367,11 @@ fn ask_task_dialog(
         cButtons: td_buttons.len() as u32,
         pButtons: td_buttons.as_ptr(),
         nDefaultButton: default_button,
+        Anonymous1: TASKDIALOGCONFIG_0 {
+            hMainIcon: app_icon.unwrap_or_default(),
+        },
         ..Default::default()
     };
-    if let Some(icon) = app_icon {
-        config.dwFlags |= TDF_USE_HICON_MAIN;
-        config.Anonymous1 = TASKDIALOGCONFIG_0 { hMainIcon: icon };
-    }
 
     let mut pressed = BTN_CANCEL;
     let res = unsafe { TaskDialogIndirect(&config, Some(&mut pressed), None, None) };

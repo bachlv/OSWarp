@@ -598,12 +598,13 @@ fn elevate_commit(boot_id: Option<&str>, mode: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     const PLAIN: &str = include_str!("../tests/test-data/efibootmgr.txt");
     const VERBOSE: &str = include_str!("../tests/test-data/efibootmgr-verbose.txt");
 
+    #[cfg(unix)]
     fn temp_dir(name: &str) -> PathBuf {
+        use std::time::{SystemTime, UNIX_EPOCH};
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
