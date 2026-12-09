@@ -33,7 +33,8 @@ pub fn init_common_controls() {
 pub fn load_app_icon() -> Option<HICON> {
     unsafe {
         let hmod = GetModuleHandleW(None).ok()?;
-        let icon = LoadIconW(HINSTANCE(hmod.0), PCWSTR(1 as *const u16)).ok()?;
+        let res_id = PCWSTR(std::ptr::without_provenance(1));
+        let icon = LoadIconW(HINSTANCE(hmod.0), res_id).ok()?;
         if icon.is_invalid() {
             None
         } else {
