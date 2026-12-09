@@ -7,12 +7,11 @@ use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, GetLastError, BOOL, HANDLE, LUID};
 use windows::Win32::Security::{
     AdjustTokenPrivileges, AllocateAndInitializeSid, CheckTokenMembership, FreeSid,
-    LookupPrivilegeValueW, OpenProcessToken, DOMAIN_ALIAS_RID_ADMINS, LUID_AND_ATTRIBUTES, PSID,
-    SECURITY_BUILTIN_DOMAIN_RID, SECURITY_NT_AUTHORITY, SE_PRIVILEGE_ENABLED,
+    LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, PSID, SECURITY_NT_AUTHORITY, SE_PRIVILEGE_ENABLED,
     TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
 };
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
-use windows::Win32::System::Threading::{GetCurrentProcess, CREATE_NO_WINDOW};
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken, CREATE_NO_WINDOW};
 use windows::Win32::System::WindowsProgramming::{
     GetFirmwareEnvironmentVariableExW, SetFirmwareEnvironmentVariableExW,
 };
@@ -22,6 +21,8 @@ use std::os::windows::process::CommandExt;
 use crate::decode::decode_output;
 
 const GLOBAL_VARIABLE: PCWSTR = w!("{8be4df61-93ca-11d2-aa0d-00e098032b8c}");
+const SECURITY_BUILTIN_DOMAIN_RID: u32 = 0x0000_0020;
+const DOMAIN_ALIAS_RID_ADMINS: u32 = 0x0000_0220;
 
 pub fn system_binary(name: &str) -> PathBuf {
     let mut buf = [0u16; 260];
@@ -200,8 +201,8 @@ pub fn is_admin() -> bool {
         let alloc = AllocateAndInitializeSid(
             &authority,
             2,
-            SECURITY_BUILTIN_DOMAIN_RID as u32,
-            DOMAIN_ALIAS_RID_ADMINS as u32,
+            SECURITY_BUILTIN_DOMAIN_RID,
+            DOMAIN_ALIAS_RID_ADMINS,
             0,
             0,
             0,

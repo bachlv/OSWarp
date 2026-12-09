@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 use std::mem;
 
-use windows::core::{w, Interface, IUnknown, BSTR, HSTRING, PCWSTR};
+use windows::core::{w, Interface, IUnknown, BSTR, HSTRING, PCWSTR, VARIANT};
 use windows::Win32::Foundation::{
     CloseHandle, INVALID_HANDLE_VALUE, RPC_E_CHANGED_MODE, S_FALSE, S_OK,
 };
@@ -12,16 +12,13 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoInitializeSecurity, CoSetProxyBlanket, CoUninitialize,
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
-    RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, RPC_C_IMP_LEVEL_IMPERSONATE,
+    RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE, SAFEARRAY,
 };
-use windows::Win32::System::Ioctl::{
-    FILE_DEVICE_DISK, IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
-    STORAGE_DEVICE_NUMBER,
-};
+use windows::Win32::System::Ioctl::{IOCTL_STORAGE_GET_DEVICE_NUMBER, STORAGE_DEVICE_NUMBER};
 use windows::Win32::System::Ole::{SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound};
 use windows::Win32::System::Variant::{
-    VariantToBoolean, VariantToInt32, VariantToUInt32, VARIANT, VT_ARRAY, VT_BOOL, VT_BSTR,
-    VT_EMPTY, VT_NULL, VT_UNKNOWN,
+    VariantToBoolean, VariantToInt32, VariantToUInt32, VT_ARRAY, VT_BOOL, VT_BSTR, VT_EMPTY,
+    VT_NULL, VT_UNKNOWN,
 };
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
@@ -42,6 +39,10 @@ const APPLICATION_DEVICE_TYPE: u32 = 0x1100_0001;
 const DESCRIPTION_TYPE: u32 = 0x1200_0004;
 const APPLICATION_PATH_TYPE: u32 = 0x1200_0002;
 const ELEMENT_FLAG_QUALIFIED: u32 = 1;
+const RPC_C_AUTHN_WINNT: u32 = 10;
+const RPC_C_AUTHZ_NONE: u32 = 0;
+const FILE_DEVICE_DISK: u32 = 0x0000_0007;
+const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
 
 struct ComGuard {
     should_uninit: bool,
@@ -610,7 +611,8 @@ fn ids_of(element: &IWbemClassObject) -> (Vec<String>, bool) {
     }
     let mut complete = true;
     unsafe {
-        let psa = var.Anonymous.Anonymous.Anonymous.parray;
+        // Win32 COM VARIANT layout places the union payload (SAFEARRAY* parray) at byte offset 8.
+        let psa = *((&var as *const VARIANT as *const u8).add(8) as *const *const SAFEARRAY);
         if psa.is_null() {
             return (ids, false);
         }
