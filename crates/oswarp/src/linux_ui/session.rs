@@ -444,12 +444,18 @@ mod tests {
                 pick_first: true
             }
         );
-        assert_eq!(classify_launch(&s(&["list"]), false, false), LaunchMode::Cli);
+        assert_eq!(
+            classify_launch(&s(&["list"]), false, false),
+            LaunchMode::Cli
+        );
         assert_eq!(
             classify_launch(&s(&["reboot", "1", "--dry-run"]), false, false),
             LaunchMode::Cli
         );
-        assert_eq!(classify_launch(&s(&["--help"]), false, false), LaunchMode::Cli);
+        assert_eq!(
+            classify_launch(&s(&["--help"]), false, false),
+            LaunchMode::Cli
+        );
         assert_eq!(
             classify_launch(&s(&["0005", "bootnext"]), true, true),
             LaunchMode::Pkexec {

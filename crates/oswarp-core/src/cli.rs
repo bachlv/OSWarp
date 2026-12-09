@@ -561,7 +561,11 @@ where
     };
 
     if options.dry_run {
-        let _ = writeln!(io.stdout, "Dry run: would reboot to \"{title}\" ({})", entry.id);
+        let _ = writeln!(
+            io.stdout,
+            "Dry run: would reboot to \"{title}\" ({})",
+            entry.id
+        );
         if !entry.disk.is_empty() {
             let _ = writeln!(io.stdout, "  Disk: {}", entry.disk);
         }
@@ -1103,8 +1107,7 @@ mod tests {
         let mut backend = MockBackend::sample_windows();
         backend.catalog.as_mut().unwrap().order_complete = false;
 
-        let (code, _, stderr) =
-            run_mock(&backend, &["reboot", "1", "--order", "--yes"], "", false);
+        let (code, _, stderr) = run_mock(&backend, &["reboot", "1", "--order", "--yes"], "", false);
         assert_eq!(code, EXIT_ERROR);
         assert!(stderr.contains("Could not read the full boot order"));
         assert!(backend.commits.borrow().is_empty());
