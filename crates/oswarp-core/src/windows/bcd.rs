@@ -17,8 +17,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Ioctl::{IOCTL_STORAGE_GET_DEVICE_NUMBER, STORAGE_DEVICE_NUMBER};
 use windows::Win32::System::Ole::{SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound};
 use windows::Win32::System::Variant::{
-    VariantToBoolean, VariantToInt32, VariantToUInt32, VT_ARRAY, VT_BOOL, VT_BSTR, VT_EMPTY,
-    VT_NULL, VT_UNKNOWN,
+    VariantToBoolean, VariantToInt32, VariantToUInt32, VARENUM, VT_ARRAY, VT_BOOL, VT_BSTR,
+    VT_EMPTY, VT_NULL, VT_UNKNOWN,
 };
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
@@ -542,11 +542,16 @@ fn query_storage_disk_number(win32_path: &str) -> Option<i32> {
     }
 }
 
+fn variant_vt(var: &VARIANT) -> VARENUM {
+    // Win32 COM VARIANT starts with VARTYPE (u16) at byte offset 0.
+    VARENUM(unsafe { *(var as *const VARIANT as *const u16) })
+}
+
 fn get_variant(obj: &IWbemClassObject, prop: PCWSTR) -> Option<VARIANT> {
     unsafe {
         let mut var = VARIANT::default();
         obj.Get(prop, 0, &mut var, None, None).ok()?;
-        let vt = var.vt();
+        let vt = variant_vt(&var);
         if vt == VT_EMPTY || vt == VT_NULL {
             return None;
         }
@@ -559,7 +564,7 @@ fn boolean_result(obj: &IWbemClassObject) -> bool {
         return false;
     };
     unsafe {
-        if var.vt() == VT_BOOL {
+        if variant_vt(&var) == VT_BOOL {
             return VariantToBoolean(&var).map(|b| b.as_bool()).unwrap_or(false);
         }
         VariantToUInt32(&var).map(|v| v == 0).unwrap_or(false)
@@ -568,7 +573,7 @@ fn boolean_result(obj: &IWbemClassObject) -> bool {
 
 fn get_string_prop(obj: &IWbemClassObject, prop: PCWSTR) -> Option<String> {
     let var = get_variant(obj, prop)?;
-    if var.vt() != VT_BSTR {
+    if variant_vt(&var) != VT_BSTR {
         return None;
     }
     BSTR::try_from(&var).ok().map(|b| b.to_string())
@@ -586,7 +591,7 @@ fn get_i32_prop(obj: &IWbemClassObject, prop: PCWSTR) -> Option<i32> {
 
 fn get_object_prop(obj: &IWbemClassObject, prop: PCWSTR) -> Option<IWbemClassObject> {
     let var = get_variant(obj, prop)?;
-    if var.vt() != VT_UNKNOWN {
+    if variant_vt(&var) != VT_UNKNOWN {
         return None;
     }
     let unk = IUnknown::try_from(&var).ok()?;
@@ -602,7 +607,7 @@ fn ids_of(element: &IWbemClassObject) -> (Vec<String>, bool) {
     let Some(var) = get_variant(element, w!("Ids")) else {
         return (ids, true);
     };
-    let vt = var.vt();
+    let vt = variant_vt(&var);
     if vt == VT_BSTR {
         return (ids, true);
     }

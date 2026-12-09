@@ -10,7 +10,7 @@ use oswarp_core::model::{
 use oswarp_core::windows::{actions, BootState};
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateFontIndirectW, DeleteObject, GetDC, GetDeviceCaps, ReleaseDC, COLOR_BTNFACE, HBRUSH,
     HFONT, HGDIOBJ, LOGPIXELSX,
@@ -229,8 +229,8 @@ fn init_common_controls() {
 
 fn load_app_icon() -> Option<HICON> {
     unsafe {
-        let hinst = GetModuleHandleW(None).ok()?;
-        let icon = LoadIconW(hinst, PCWSTR(1 as *const u16)).ok()?;
+        let hmod = GetModuleHandleW(None).ok()?;
+        let icon = LoadIconW(HINSTANCE(hmod.0), PCWSTR(1 as *const u16)).ok()?;
         if icon.is_invalid() {
             None
         } else {
@@ -408,15 +408,16 @@ fn ask_scrollable_list(
     min_height: i32,
 ) -> i32 {
     unsafe {
-        let Ok(hinst) = GetModuleHandleW(None) else {
+        let Ok(hmod) = GetModuleHandleW(None) else {
             return -1;
         };
+        let hinst = HINSTANCE(hmod.0);
         static REGISTERED: OnceLock<()> = OnceLock::new();
         REGISTERED.get_or_init(|| {
             let wc = WNDCLASSEXW {
                 cbSize: mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(list_wnd_proc),
-                hInstance: hinst.into(),
+                hInstance: hinst,
                 hIcon: load_app_icon().unwrap_or_default(),
                 hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
                 hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as *mut c_void),
@@ -574,7 +575,7 @@ fn ask_scrollable_list(
         let _ = SetFocus(list_hwnd);
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+        while GetMessageW(&mut msg, HWND::default(), 0, 0).0 > 0 {
             if !IsDialogMessageW(hwnd, &msg).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
